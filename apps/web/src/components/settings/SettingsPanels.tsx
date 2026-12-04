@@ -19,7 +19,9 @@ import {
 import {
   DEFAULT_UNIFIED_SETTINGS,
   type DiffLayout,
+  MAX_PROVIDER_SESSION_IDLE_MINUTES,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MIN_PROVIDER_SESSION_IDLE_MINUTES,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
@@ -1835,6 +1837,10 @@ export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
 }
 
+export function ProviderSessionIdleTimeoutRow() {
+  return useOptionalSettingsScope() === null ? null : <ScopedProviderSessionIdleTimeoutRow />;
+}
+
 export function ShellModeRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedShellModeRow />;
 }
@@ -1876,6 +1882,58 @@ const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode, string | Msg> = {
   beforeCacheExpires: msg("Before the cache expires (beta)"),
   off: msg({ context: "idle thread compaction mode" })`Never`,
 };
+
+function ScopedProviderSessionIdleTimeoutRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const defaultMinutes = DEFAULT_UNIFIED_SETTINGS.providerSessionIdleMinutes;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["providerSessionIdleMinutes"]}
+      {...setting("idle-provider-process")}
+      description={gt`How long T3 keeps a resumable agent process after a turn finishes. Claude and TClaude can resume, so the default is 2 minutes. Raise this to keep TClaude prompt-cache TTL renewing (it needs the process alive past 5 minutes); a 30-minute cache needs about 35.`}
+      resetAction={
+        settings.providerSessionIdleMinutes !== defaultMinutes ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset idle provider process timeout to default`}
+            onClick={() => updateSettings({ providerSessionIdleMinutes: defaultMinutes })}
+          />
+        ) : null
+      }
+      control={
+        <div className="flex items-center gap-2">
+          <DraftInput
+            size="sm"
+            type="number"
+            min={MIN_PROVIDER_SESSION_IDLE_MINUTES}
+            max={MAX_PROVIDER_SESSION_IDLE_MINUTES}
+            className="w-full sm:w-24"
+            value={String(settings.providerSessionIdleMinutes)}
+            onCommit={(next) => {
+              const minutes = Number(next.trim());
+              if (
+                !Number.isInteger(minutes) ||
+                minutes < MIN_PROVIDER_SESSION_IDLE_MINUTES ||
+                minutes > MAX_PROVIDER_SESSION_IDLE_MINUTES
+              ) {
+                return;
+              }
+              updateSettings({ providerSessionIdleMinutes: minutes });
+            }}
+            aria-label={gt`Idle provider process timeout in minutes`}
+          />
+          <span className="text-xs text-muted-foreground">
+            <T>minutes</T>
+          </span>
+        </div>
+      }
+    />
+  );
+}
 
 function ScopedCompactIdleThreadsRow() {
   const setting = useSearchableSetting();

@@ -110,7 +110,11 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
-import { CompactIdleThreadsRow, ShellModeRow } from "./SettingsPanels";
+import {
+  CompactIdleThreadsRow,
+  ProviderSessionIdleTimeoutRow,
+  ShellModeRow,
+} from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1224,6 +1228,7 @@ export function EnvironmentProviderSettings({
           }
         />
         <CompactIdleThreadsRow />
+        <ProviderSessionIdleTimeoutRow />
         <ShellModeRow />
       </SettingsSection>
 

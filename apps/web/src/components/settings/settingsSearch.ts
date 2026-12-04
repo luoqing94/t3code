@@ -748,6 +748,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
   },
   {
+    id: "idle-provider-process",
+    title: msg("Idle provider process"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("session timeout tclaude claude cache ttl keepalive resume process minutes idle"),
+    ],
+  },
+  {
     id: "shell-mode",
     title: msg("Shell mode"),
     to: "/settings/providers",

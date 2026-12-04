@@ -280,6 +280,24 @@ describe("shellMode", () => {
   });
 });
 
+describe("providerSessionIdleMinutes", () => {
+  it("defaults to two minutes and accepts a patch in range", () => {
+    expect(decodeServerSettings({}).providerSessionIdleMinutes).toBe(2);
+    expect(
+      decodeServerSettings({ providerSessionIdleMinutes: 30 }).providerSessionIdleMinutes,
+    ).toBe(30);
+    expect(decodeServerSettingsPatch({ providerSessionIdleMinutes: 30 })).toEqual({
+      providerSessionIdleMinutes: 30,
+    });
+  });
+
+  it("rejects values outside 1 to 240 minutes", () => {
+    expect(() => decodeServerSettings({ providerSessionIdleMinutes: 0 })).toThrow();
+    expect(() => decodeServerSettings({ providerSessionIdleMinutes: 241 })).toThrow();
+    expect(() => decodeServerSettings({ providerSessionIdleMinutes: 1.5 })).toThrow();
+  });
+});
+
 describe("resolveIdleCompaction", () => {
   it("lets a Claude instance override the global default", () => {
     const settings = decodeServerSettings({

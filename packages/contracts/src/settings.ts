@@ -106,6 +106,18 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
+/** How long T3 keeps a native-resume provider process after the turn goes idle. */
+export const MIN_PROVIDER_SESSION_IDLE_MINUTES = 1;
+export const MAX_PROVIDER_SESSION_IDLE_MINUTES = 240;
+export const DEFAULT_PROVIDER_SESSION_IDLE_MINUTES = 2;
+export const ProviderSessionIdleMinutes = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_PROVIDER_SESSION_IDLE_MINUTES,
+    maximum: MAX_PROVIDER_SESSION_IDLE_MINUTES,
+  }),
+);
+export type ProviderSessionIdleMinutes = typeof ProviderSessionIdleMinutes.Type;
+
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
 export const SnoozePresetDay = Schema.Literals([
@@ -1538,6 +1550,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
+  providerSessionIdleMinutes: ProviderSessionIdleMinutes.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_SESSION_IDLE_MINUTES)),
+  ),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snoozePresets: SnoozePresetSettings.pipe(
@@ -2004,6 +2019,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
+  providerSessionIdleMinutes: Schema.optionalKey(ProviderSessionIdleMinutes),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
