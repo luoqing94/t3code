@@ -945,6 +945,7 @@ function runBrowserAccessScenario(input: {
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly settingsUnreadable?: boolean;
+  readonly shellMode?: boolean;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
   readonly projectMcpServers?: McpServerProjectOverrides;
 }) {
@@ -1002,6 +1003,7 @@ function runBrowserAccessScenario(input: {
             : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+              ...(input.shellMode === undefined ? {} : { shellMode: input.shellMode }),
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
               ...(input.enableAgentDeviceAccess === undefined
                 ? {}
@@ -3040,6 +3042,17 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 withholds T3 MCP when shell mode is on", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: false,
+      shellMode: true,
+    });
+    assert.isUndefined(captured);
   }),
 );
 

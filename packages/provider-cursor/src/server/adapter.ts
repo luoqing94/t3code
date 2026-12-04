@@ -3040,14 +3040,18 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               detail: "Grok Build turn requires non-empty text or attachments.",
             });
           }
-          const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
-            harness: "Cursor",
-            model: turnInput.modelSelection.model,
-            runtimePolicy: turnInput.runtimePolicy,
-          });
+          const runtimeInstructions =
+            mcpServers === undefined
+              ? undefined
+              : buildRuntimeInstructions({
+                  agentFeedback: turnInput.agentFeedback ?? "off",
+                  harness: "Cursor",
+                  model: turnInput.modelSelection.model,
+                  runtimePolicy: turnInput.runtimePolicy,
+                });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
-          const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
+          const sendRuntimeInstructions =
+            runtimeInstructions !== undefined && delivered.runtime !== runtimeInstructions;
           const text = sendRuntimeInstructions
             ? userText.length === 0
               ? runtimeInstructions

@@ -1835,6 +1835,42 @@ export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
 }
 
+export function ShellModeRow() {
+  return useOptionalSettingsScope() === null ? null : <ScopedShellModeRow />;
+}
+
+function ScopedShellModeRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["shellMode"]}
+      {...setting("shell-mode")}
+      description={gt`Do not attach T3 MCP tools or inject orchestration into Claude, Codex, or Cursor. T3 stays a thread shell; switch providers in the UI still works. New threads pick this up when they start.`}
+      resetAction={
+        settings.shellMode !== DEFAULT_UNIFIED_SETTINGS.shellMode ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset shell mode to default`}
+            onClick={() => updateSettings({ shellMode: DEFAULT_UNIFIED_SETTINGS.shellMode })}
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["shellMode"]}
+          aria-label={gt`Shell mode`}
+          checked={settings.shellMode}
+          onCheckedChange={(enabled) => updateSettings({ shellMode: enabled })}
+        />
+      }
+    />
+  );
+}
+
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode, string | Msg> = {
   onReturn: msg("When you return"),
   beforeCacheExpires: msg("Before the cache expires (beta)"),

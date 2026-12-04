@@ -748,6 +748,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
   },
   {
+    id: "shell-mode",
+    title: msg("Shell mode"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("shell native agent mcp orchestration t3 tools cursor claude codex passthrough"),
+    ],
+  },
+  {
     id: "auto-settle-merged-threads",
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",

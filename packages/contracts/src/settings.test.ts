@@ -272,6 +272,14 @@ describe("custom model settings", () => {
   });
 });
 
+describe("shellMode", () => {
+  it("defaults off so existing threads keep T3 MCP and orchestration", () => {
+    expect(decodeServerSettings({}).shellMode).toBe(false);
+    expect(decodeServerSettings({ shellMode: true }).shellMode).toBe(true);
+    expect(decodeServerSettingsPatch({ shellMode: true })).toEqual({ shellMode: true });
+  });
+});
+
 describe("resolveIdleCompaction", () => {
   it("lets a Claude instance override the global default", () => {
     const settings = decodeServerSettings({

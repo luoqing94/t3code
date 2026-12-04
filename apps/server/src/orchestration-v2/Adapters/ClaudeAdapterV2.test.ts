@@ -452,12 +452,28 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       "/shared",
     ]);
     assert.isUndefined(options.extraArgs?.["add-dir"]);
-    assert.include(
+    assert.notInclude(
       (options.systemPrompt as { readonly append?: string }).append,
+      "<workspace_folders>",
+      "T3 runtime text stays off until the T3 MCP server is attached",
+    );
+    const withT3Mcp = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-add-dir-mcp",
+      resume: false,
+      cwd: "/workspace",
+      workspace: {
+        folders: [{ name: "api", path: "/repos/api", isGitRepository: true }],
+        extraRoots: ["/repos/api"],
+      },
+      mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+    });
+    assert.include(
+      (withT3Mcp.systemPrompt as { readonly append?: string }).append,
       "<workspace_folders>\nThis project spans several folders.",
     );
     assert.include(
-      (options.systemPrompt as { readonly append?: string }).append,
+      (withT3Mcp.systemPrompt as { readonly append?: string }).append,
       "- api (Git repository): /repos/api\n</workspace_folders>",
     );
     assert.deepEqual(options.plugins, [
@@ -1081,6 +1097,13 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   it("leaves the device block out without device access or without T3 tools", () => {
     assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## T3 Code devices");
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## T3 Code devices");
+  });
+
+  it("does not append T3 runtime or orchestration without the T3 MCP server", () => {
+    const text = append({ mcp: false, deviceToolsAvailable: false });
+    assert.notInclude(text, "<runtime_info>");
+    assert.notInclude(text, "Use `delegate_task`");
+    assert.notInclude(text, "<pull_request_linking>");
   });
 
   it("gives the agent feedback line only to a session with T3 tools", () => {
