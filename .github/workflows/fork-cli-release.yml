@@ -1,0 +1,183 @@
+name: Fork CLI release
+
+# Slim Linux x64 CLI archive for this fork. Official release.yml only runs on
+# pingdotgg/t3code, so a tag here would otherwise produce no installable asset.
+#
+# Enable Actions on the fork, then:
+#   git tag v0.1.13-shell.1
+#   git push fork v0.1.13-shell.1
+# Or run this workflow from the Actions tab with version 0.1.13-shell.1.
+#
+# Install (does not replace ~/.t3):
+#   curl -fsSL https://raw.githubusercontent.com/luoqing94/t3code/feat/shell-mode/scripts/install-fork.sh | sh
+
+on:
+  push:
+    tags:
+      - "v*-shell*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the v prefix, for example 0.1.13-shell.1"
+        required: true
+        type: string
+
+concurrency:
+  group: fork-cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: none
+
+jobs:
+  linux_cli:
+    name: Linux CLI x64
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      T3CODE_TELEMETRY_CHANNEL: dev
+    steps:
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG_NAME: ${{ github.ref_name }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" == tag ]]; then
+            version="$TAG_NAME"
+          else
+            version="$DISPATCH_VERSION"
+          fi
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-shell([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Version must look like 0.1.13-shell.1 (got: $version)" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/
+          sparse-checkout-cone-mode: false
+
+      - name: Drop checkout credentials
+        uses: ./.github/actions/drop-checkout-credentials
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
+
+      - name: Cache resource monitor
+        id: resource_monitor_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor
+          key: resource-monitor-x86_64-unknown-linux-gnu-${{ hashFiles('.cargo/config.toml', 'native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/build.rs', 'native/resource-monitor/src/**') }}
+
+      - name: Setup Rust
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ steps.version.outputs.version }}"
+
+      - name: Build web client
+        run: vp run --filter @t3tools/web build
+
+      - name: Build server bundle and copy web client
+        run: node apps/server/scripts/cli.ts build --verbose
+
+      - name: Apply web client branding
+        run: node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+
+      - name: Build CLI single-executable
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+
+      - name: Build resource monitor
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+
+      - name: Stage resource monitor for the CLI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          target_dir="$RUNNER_TEMP/cli-resource-monitor/linux-x64"
+          mkdir -p "$target_dir"
+          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor "$target_dir/t3-resource-monitor"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install patchelf and libatomic
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y patchelf libatomic1
+
+      - name: Build CLI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/build-cli-archive.ts \
+            --platform linux \
+            --arch x64 \
+            --version "${{ steps.version.outputs.version }}" \
+            --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            --output-dir release-cli
+
+      - name: Smoke-test CLI archive
+        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ steps.version.outputs.version }}"
+
+      - name: Write CLI archive checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-cli
+          shopt -s nullglob
+          archives=(t3-*.tar.gz)
+          if [[ ${#archives[@]} -eq 0 ]]; then
+            echo "No CLI archives were produced." >&2
+            exit 1
+          fi
+          sha256sum "${archives[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ steps.version.outputs.tag }}"
+          notes="$(printf '%s\n' \
+            "Fork Linux CLI archive (shellMode)." \
+            "" \
+            "Install without replacing official ~/.t3:" \
+            "" \
+            "\`\`\`sh" \
+            "curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/scripts/install-fork.sh | sh" \
+            "export PATH=\"\$HOME/.t3-shell/bin:\$PATH\"" \
+            "t3 --version" \
+            "\`\`\`")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-cli/t3-*.tar.gz release-cli/SHA256SUMS --clobber
+            gh release edit "$tag" --notes "$notes"
+          else
+            gh release create "$tag" \
+              --target "$GITHUB_SHA" \
+              --title "$tag" \
+              --notes "$notes" \
+              release-cli/t3-*.tar.gz \
+              release-cli/SHA256SUMS
+          fi
