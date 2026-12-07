@@ -10,7 +10,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { isBrowserPreviewFile } from "~/browser/openFileInPreview";
 import { isPdfPreviewFile } from "./BrowserDocumentFrame";
-import { promptFileCommentEntries, remapFileCommentAnnotations } from "./fileCommentAnnotations";
+import {
+  editorSelectionToLineRange,
+  promptFileCommentEntries,
+  remapFileCommentAnnotations,
+} from "./fileCommentAnnotations";
 import {
   filePreviewReadErrorMessage,
   isMarkdownPreviewFile,
@@ -83,6 +87,38 @@ describe("file comment annotations", () => {
         new Set(["kept"]),
       ),
     ).toEqual([entry("new", "draft"), entry("kept", "comment")]);
+  });
+
+  it("converts 0-based editor selections into 1-based inclusive line ranges", () => {
+    expect(
+      editorSelectionToLineRange({
+        start: { line: 9, character: 2 },
+        end: { line: 9, character: 8 },
+      }),
+    ).toEqual({ startLine: 10, endLine: 10 });
+
+    expect(
+      editorSelectionToLineRange({
+        start: { line: 9, character: 2 },
+        end: { line: 19, character: 5 },
+      }),
+    ).toEqual({ startLine: 10, endLine: 20 });
+
+    // Ending at column 0 of line 21 (0-based 20) covers lines 10..20, not 21.
+    expect(
+      editorSelectionToLineRange({
+        start: { line: 9, character: 0 },
+        end: { line: 20, character: 0 },
+      }),
+    ).toEqual({ startLine: 10, endLine: 20 });
+
+    // Reversed start/end still normalizes cleanly.
+    expect(
+      editorSelectionToLineRange({
+        start: { line: 19, character: 4 },
+        end: { line: 9, character: 1 },
+      }),
+    ).toEqual({ startLine: 10, endLine: 20 });
   });
 });
 

@@ -111,6 +111,7 @@ import {
   type FileCommentAnnotationEntry,
   type FileCommentAnnotationGroup,
   type FileCommentLineAnnotation,
+  editorSelectionToLineRange,
   formatFileCommentRange,
   nextFileCommentId,
   normalizeFileCommentRange,
@@ -936,6 +937,7 @@ function EditableFileSurface({
   onEditorChange,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const gt = useGT();
   const messages = useMessages();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
@@ -968,7 +970,70 @@ function EditableFileSurface({
   const { ready: editable, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
   const editorRef = useRef<FileEditor | null>(null);
+  const addSelectionRangeToChat = useStableCallback(
+    (startLine: number, endLine: number, documentContents: string) => {
+      addReviewComment(
+        composerDraftTarget,
+        buildFileReviewComment({
+          id: nextFileCommentId(),
+          filePath: relativePath,
+          startLine,
+          endLine,
+          text: "",
+          contents: documentContents,
+        }),
+      );
+      editorRef.current?.setSelections([]);
+    },
+  );
+  const renderSelectionAction = useStableCallback(
+    (context: {
+      readonly selection: {
+        readonly start: { readonly line: number; readonly character: number };
+        readonly end: { readonly line: number; readonly character: number };
+      };
+      readonly textDocument: { getText: () => string };
+    }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.fileSelectionAddToChat = "";
+      button.textContent = gt`Add to chat`;
+      Object.assign(button.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "6px",
+        padding: "4px 10px",
+        borderRadius: "6px",
+        border: "1px solid var(--diffs-widget-border, rgba(128, 128, 128, 0.35))",
+        background: "var(--diffs-widget-bg, var(--diffs-bg, #1e1e1e))",
+        color: "var(--diffs-widget-fg, var(--diffs-fg, #ffffff))",
+        fontFamily: "var(--font-sans, system-ui, -apple-system, sans-serif)",
+        fontSize: "12px",
+        fontWeight: "500",
+        lineHeight: "16px",
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.25)",
+        pointerEvents: "auto",
+      });
+      const preventSelectionLoss = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      button.addEventListener("pointerdown", preventSelectionLoss);
+      button.addEventListener("mousedown", preventSelectionLoss);
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const { startLine, endLine } = editorSelectionToLineRange(context.selection);
+        addSelectionRangeToChat(startLine, endLine, context.textDocument.getText());
+      });
+      return button;
+    },
+  );
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
+    enabledSelectionAction: true,
+    renderSelectionAction,
     onAttach: (editor) => {
       editorRef.current = editor;
       onEditorChange(editor);
@@ -1130,7 +1195,7 @@ function EditableFileSurface({
 
   return (
     <EditProvider createEditor={createFileEditor}>
-      <div ref={surfaceRef} className="flex min-h-0 flex-1">
+      <div ref={surfaceRef} className="relative flex min-h-0 flex-1">
         <Virtualizer
           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
           config={{

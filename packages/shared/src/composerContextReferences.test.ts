@@ -313,6 +313,198 @@ describe("provider projection", () => {
     expect(projected).toContain("diff:\n  @@ -3,1 +2,2 @@\n  +two\t\n   \n</context>");
   });
 
+  it("projects an empty review comment as a Cursor attached file, not t3_context", () => {
+    const projected = projectComposerContextForProvider({
+      text: "What does this do? [foo.ts L10 to L20](t3-context://v1/review-comment/review-comment_sel_1)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("review-comment_sel_1"),
+          kind: "review-comment",
+          label: "foo.ts L10 to L20",
+          sectionId: "file:src/foo.ts",
+          sectionTitle: "File comment",
+          filePath: "src/foo.ts",
+          startIndex: 9,
+          endIndex: 19,
+          rangeLabel: "L10 to L20",
+          text: "",
+          diff: "export function foo() {\n  return 1;\n}",
+          fenceLanguage: "ts",
+        },
+      ],
+    });
+    expect(projected).toBe(
+      [
+        "What does this do?",
+        "",
+        "<attached_files>",
+        "<file_contents>",
+        "```path=src/foo.ts, lines=10-20",
+        "export function foo() {",
+        "  return 1;",
+        "}",
+        "```",
+        "</file_contents>",
+        "</attached_files>",
+      ].join("\n"),
+    );
+    expect(projected).not.toContain("t3_context");
+    expect(projected).not.toContain("review-comment");
+    expect(projected).not.toContain("Review comment");
+    expect(projected).not.toContain("section:");
+    expect(projected).not.toContain("File comment");
+    expect(projected).not.toMatch(/^comment:/m);
+  });
+
+  it("keeps a non-empty review comment in the t3_context envelope", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[foo.ts L10](t3-context://v1/review-comment/ctx_r)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("ctx_r"),
+          kind: "review-comment",
+          label: "foo.ts L10",
+          sectionId: "file:src/foo.ts",
+          sectionTitle: "File comment",
+          filePath: "src/foo.ts",
+          startIndex: 9,
+          endIndex: 9,
+          rangeLabel: "L10",
+          text: "Rename this.",
+          diff: "export function foo() {}",
+          fenceLanguage: "ts",
+        },
+      ],
+    });
+    expect(projected).toContain('<context kind="review-comment" id="ctx_r">');
+    expect(projected).toContain("section: File comment");
+    expect(projected).toContain("comment:\n  Rename this.");
+    expect(projected).not.toContain("<attached_files>");
+  });
+
+  it("inlines empty review comments and keeps other chips in t3_context", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[log](t3-context://v1/terminal/ctx_t) [foo.ts L1](t3-context://v1/review-comment/ctx_f)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("ctx_t"),
+          kind: "terminal",
+          label: "Terminal 1",
+          terminalId: "term-1",
+          terminalLabel: "Terminal 1",
+          lineStart: 3,
+          lineEnd: 3,
+          text: "ok",
+        },
+        {
+          version: 1,
+          contextId: ctx("ctx_f"),
+          kind: "review-comment",
+          label: "foo.ts L1",
+          sectionId: "file:src/foo.ts",
+          sectionTitle: "File comment",
+          filePath: "src/foo.ts",
+          startIndex: 0,
+          endIndex: 0,
+          rangeLabel: "L1",
+          text: "  ",
+          diff: "const x = 1;",
+          fenceLanguage: "ts",
+        },
+      ],
+    });
+    expect(projected).toContain("<attached_files>");
+    expect(projected).toContain("```path=src/foo.ts, lines=1-1");
+    expect(projected).toContain("const x = 1;");
+    expect(projected).toContain('<context kind="terminal" id="ctx_t">');
+    expect(projected).not.toContain('kind="review-comment"');
+  });
+
+  it("lengthens the attached-file fence when the excerpt contains backticks", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[a.md L1](t3-context://v1/review-comment/ctx_b)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("ctx_b"),
+          kind: "review-comment",
+          label: "a.md L1",
+          sectionId: "file:a.md",
+          sectionTitle: "File comment",
+          filePath: "a.md",
+          startIndex: 0,
+          endIndex: 0,
+          rangeLabel: "L1",
+          text: "",
+          diff: "use ````fence```` here",
+        },
+      ],
+    });
+    expect(projected).toContain("`````path=a.md, lines=1-1");
+    expect(projected).toContain("use ````fence```` here");
+  });
+
+  it("keeps an empty pull-request review comment in the t3_context envelope", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[page.tsx L12](t3-context://v1/review-comment/ctx_pr)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("ctx_pr"),
+          kind: "review-comment",
+          label: "page.tsx L12",
+          sectionId: "pull-request:42",
+          sectionTitle: "PR #42 review (https://github.com/pingdotgg/t3code/pull/42)",
+          filePath: "apps/web/src/page.tsx",
+          startIndex: 11,
+          endIndex: 17,
+          rangeLabel: "L12-L18",
+          text: "",
+          diff: "+const answer = 42;",
+        },
+      ],
+    });
+    expect(projected).toContain('<context kind="review-comment" id="ctx_pr">');
+    expect(projected).toContain("https://github.com/pingdotgg/t3code/pull/42");
+    expect(projected).not.toContain("<attached_files>");
+  });
+
+  it("projects a chip-only empty file review comment without a leading blank line", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[foo.ts L1](t3-context://v1/review-comment/ctx_only)",
+      records: [
+        {
+          version: 1,
+          contextId: ctx("ctx_only"),
+          kind: "review-comment",
+          label: "foo.ts L1",
+          sectionId: "file:src/foo.ts",
+          sectionTitle: "File comment",
+          filePath: "src/foo.ts",
+          startIndex: 0,
+          endIndex: 0,
+          rangeLabel: "L1",
+          text: "",
+          diff: "const x = 1;",
+        },
+      ],
+    });
+    expect(projected).toBe(
+      [
+        "<attached_files>",
+        "<file_contents>",
+        "```path=src/foo.ts, lines=1-1",
+        "const x = 1;",
+        "```",
+        "</file_contents>",
+        "</attached_files>",
+      ].join("\n"),
+    );
+  });
+
   it("emits no terminal lines when the captured range is inverted", () => {
     const projected = projectComposerContextForProvider({
       text: "[log](t3-context://v1/terminal/ctx_t)",

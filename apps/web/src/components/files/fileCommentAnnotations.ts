@@ -33,6 +33,31 @@ export function normalizeFileCommentRange(range: SelectedLineRange): {
   };
 }
 
+/**
+ * Converts a 0-based editor selection range into a 1-based inclusive line range.
+ * A selection ending at column 0 of a later line does not include that trailing line.
+ */
+export function editorSelectionToLineRange(selection: {
+  readonly start: { readonly line: number; readonly character: number };
+  readonly end: { readonly line: number; readonly character: number };
+}): {
+  startLine: number;
+  endLine: number;
+} {
+  const forward =
+    selection.start.line < selection.end.line ||
+    (selection.start.line === selection.end.line &&
+      selection.start.character <= selection.end.character);
+  const start = forward ? selection.start : selection.end;
+  const end = forward ? selection.end : selection.start;
+  const startLine = start.line + 1;
+  const endLineIndex = end.line > start.line && end.character === 0 ? end.line - 1 : end.line;
+  return {
+    startLine,
+    endLine: Math.max(startLine, endLineIndex + 1),
+  };
+}
+
 export function formatFileCommentRange(
   startLine: number,
   endLine: number,

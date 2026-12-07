@@ -465,6 +465,47 @@ function formatEnvelopeEntry(
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
 
+type ReviewCommentRecord = Extract<KnownComposerContextRecord, { kind: "review-comment" }>;
+
+function isEmptyTextReviewComment(
+  record: ComposerContextRecord | undefined,
+): record is ReviewCommentRecord {
+  return (
+    record !== undefined &&
+    !("payload" in record) &&
+    record.kind === "review-comment" &&
+    record.sectionId.startsWith("file:") &&
+    !record.text.trim()
+  );
+}
+
+function codeFenceFor(contents: string): string {
+  const longestBacktickRun = Math.max(
+    0,
+    ...Array.from(contents.matchAll(/`+/g), (match) => match[0].length),
+  );
+  return "`".repeat(Math.max(3, longestBacktickRun + 1));
+}
+
+function escapeAttachedFileMarkup(text: string): string {
+  return text.replace(/<(?=\/?(?:attached_files|file_contents)\b)/gi, "&lt;");
+}
+
+/** Cursor-style selection block: path, 1-based lines, and the excerpt. No comment metadata. */
+function formatCursorAttachedFile(record: ReviewCommentRecord): string {
+  const startLine = record.startIndex + 1;
+  const endLine = record.endIndex + 1;
+  const contents = escapeAttachedFileMarkup(record.diff.replace(/\n+$/, ""));
+  const fence = codeFenceFor(contents);
+  return [
+    "<file_contents>",
+    `${fence}path=${record.filePath}, lines=${startLine}-${endLine}`,
+    contents,
+    fence,
+    "</file_contents>",
+  ].join("\n");
+}
+
 export function projectComposerContextForProvider(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
@@ -480,31 +521,41 @@ export function projectComposerContextForProvider(input: {
   const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
     !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
   const body = expandAssistantCitationsForProvider(
-    replaceComposerContextReferences(input.text, (occurrence) =>
-      isExample(occurrence)
-        ? occurrence.source
-        : formatComposerContextProviderMarker(
-            recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
-            occurrence.label,
-            occurrence.contextId,
-          ),
-    ),
+    replaceComposerContextReferences(input.text, (occurrence) => {
+      if (isExample(occurrence)) return occurrence.source;
+      if (isEmptyTextReviewComment(recordsById.get(occurrence.contextId))) return "";
+      return formatComposerContextProviderMarker(
+        recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
+        occurrence.label,
+        occurrence.contextId,
+      );
+    }),
   );
   const seen = new Set<ComposerContextId>();
   const entries: string[] = [];
+  const fileSelections: ReviewCommentRecord[] = [];
   for (const occurrence of occurrences) {
     if (seen.has(occurrence.contextId) || isExample(occurrence)) continue;
     seen.add(occurrence.contextId);
     const record = recordsById.get(occurrence.contextId);
-    const entry = formatEnvelopeEntry(
-      record?.kind ?? occurrence.kind,
-      occurrence.contextId,
-      record,
+    if (isEmptyTextReviewComment(record)) {
+      fileSelections.push(record);
+      continue;
+    }
+    entries.push(
+      formatEnvelopeEntry(record?.kind ?? occurrence.kind, occurrence.contextId, record),
     );
-    entries.push(entry);
   }
-  if (entries.length === 0) return body;
-  return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+  const attached =
+    fileSelections.length === 0
+      ? ""
+      : `\n\n<attached_files>\n${fileSelections.map(formatCursorAttachedFile).join("\n")}\n</attached_files>`;
+  const envelope =
+    entries.length === 0
+      ? ""
+      : `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+  if (body.trim() === "") return `${attached}${envelope}`.replace(/^\n+/, "");
+  return `${body.replace(/[ \t]+$/, "")}${attached}${envelope}`;
 }
 
 const ENVELOPE_CLOSE = `</${CONTEXT_ENVELOPE_TAG}>`;

@@ -197,6 +197,7 @@ import {
 import { I18nProvider } from "~/i18n/I18nProvider";
 import { startI18n, whenLocaleReady } from "~/i18n/runtime";
 import { ensureLocalApi } from "~/localApi";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import FilePreviewPanel from "./FilePreviewPanel";
 import BinaryViewer from "./BinaryViewer";
 import NotebookPreview from "./NotebookPreview";
@@ -2385,4 +2386,92 @@ it.each([
   expect(screen.getByRole("button", { name: "Copied" }).query()).toBeNull();
   expect(screen.getByRole("button", { name: "Copy contents" }).query()).not.toBeNull();
   if (truncated) await expect.element(screen.getByText("beta body")).toBeVisible();
+});
+
+it("shows a floating Add to chat button on multi-line code selection and adds the full range", async () => {
+  using _settings = setup();
+  const target = { environmentId, threadId: ThreadId.make("selection-add-to-chat") };
+  useComposerDraftStore.getState().clearComposerContent(target);
+  const lines = [
+    "export const line1 = 1;",
+    "export const line2 = 2;",
+    "export const line3 = 3;",
+    "export const line4 = 4;",
+    "export const line5 = 5;",
+  ];
+  state.file = {
+    relativePath: "example.ts",
+    contents: `${lines.join("\n")}\n`,
+    byteLength: lines.join("\n").length + 1,
+    truncated: false,
+  };
+
+  await using screen = await render(
+    <div style={{ width: 560, height: 400, display: "flex", flexDirection: "column" }}>
+      {filePreview("example.ts", null, null, target)}
+    </div>,
+  );
+
+  const shadowRoot = () => screen.container.querySelector("diffs-container")?.shadowRoot;
+  await vi.waitFor(() =>
+    expect(shadowRoot()?.querySelector('[data-content][contenteditable="true"]')).not.toBeNull(),
+  );
+
+  const lineRow = (line: number) =>
+    shadowRoot()?.querySelector<HTMLElement>(`[data-line="${line}"]`);
+  const row2 = lineRow(2);
+  const row4 = lineRow(4);
+  expect(row2).not.toBeNull();
+  expect(row4).not.toBeNull();
+
+  const rect2 = row2!.getBoundingClientRect();
+  const rect4 = row4!.getBoundingClientRect();
+  const frame = window.frameElement?.getBoundingClientRect();
+  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+    cdp().send("Input.dispatchMouseEvent", {
+      type,
+      x: x + (frame?.left ?? 0),
+      y: y + (frame?.top ?? 0),
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+
+  const anchored = new Promise((resolve) =>
+    document.addEventListener("selectionchange", resolve, { once: true }),
+  );
+  await mouse("mousePressed", rect2.left + 8, rect2.top + rect2.height / 2);
+  await anchored;
+  await mouse("mouseMoved", rect4.left + 80, rect4.top + rect4.height / 2);
+  await mouse("mouseReleased", rect4.left + 80, rect4.top + rect4.height / 2);
+
+  const addButton = () =>
+    shadowRoot()?.querySelector<HTMLButtonElement>("[data-file-selection-add-to-chat]");
+  await vi.waitFor(() => expect(addButton()).not.toBeNull());
+  expect(addButton()!.textContent).toBe("Add to chat");
+
+  const buttonRect = addButton()!.getBoundingClientRect();
+  const clickX = buttonRect.left + buttonRect.width / 2;
+  const clickY = buttonRect.top + buttonRect.height / 2;
+  await mouse("mousePressed", clickX, clickY);
+  await mouse("mouseReleased", clickX, clickY);
+
+  await vi.waitFor(() => {
+    const comments =
+      useComposerDraftStore.getState().getComposerDraft(target)?.reviewComments ?? [];
+    expect(comments).toHaveLength(1);
+  });
+
+  const [comment] = useComposerDraftStore.getState().getComposerDraft(target)!.reviewComments;
+  expect(comment).toMatchObject({
+    sectionId: "file:example.ts",
+    filePath: "example.ts",
+    startIndex: 1,
+    endIndex: 3,
+    rangeLabel: "L2 to L4",
+    text: "",
+    diff: lines.slice(1, 4).join("\n"),
+  });
+
+  await vi.waitFor(() => expect(addButton()).toBeNull());
 });
