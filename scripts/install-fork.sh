@@ -36,14 +36,29 @@ fetch() {
   fi
 }
 
+tmp=""
+tmp_sh=""
+cleanup() {
+  status=$?
+  [ -n "${tmp:-}" ] && rm -f "$tmp"
+  [ -n "${tmp_sh:-}" ] && rm -f "$tmp_sh"
+  return "$status"
+}
+trap cleanup EXIT
+trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
+trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
+trap 'trap - EXIT; cleanup; trap - HUP; kill -HUP $$' HUP
+
 if [ -z "${T3CODE_VERSION:-}" ]; then
   tmp="$(mktemp)"
   if ! fetch "https://github.com/${repo}/releases/latest" "$tmp" application/json; then
     rm -f "$tmp"
+    tmp=""
     fail "no GitHub Release on ${repo} yet. Enable Actions, push a tag like v0.1.13-shell.1, wait for Fork CLI release to finish, then retry."
   fi
   T3CODE_VERSION="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$tmp" | head -n 1)"
   rm -f "$tmp"
+  tmp=""
   [ -n "$T3CODE_VERSION" ] || fail "could not read the latest fork release tag; set T3CODE_VERSION"
 fi
 export T3CODE_VERSION
@@ -60,10 +75,9 @@ if [ -n "$self_dir" ] && [ -f "$self_dir/install.sh" ]; then
 fi
 
 tmp_sh="$(mktemp)"
-trap 'rm -f "$tmp_sh"' EXIT
 install_sh_url="${T3CODE_INSTALL_SH_URL:-https://raw.githubusercontent.com/${repo}/v${T3CODE_VERSION}/scripts/install.sh}"
 if ! fetch "$install_sh_url" "$tmp_sh"; then
   fallback="https://raw.githubusercontent.com/${repo}/feat/shell-mode/scripts/install.sh"
   fetch "$fallback" "$tmp_sh" || fail "could not download scripts/install.sh from ${repo}"
 fi
-exec sh "$tmp_sh"
+sh "$tmp_sh"

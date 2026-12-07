@@ -717,15 +717,17 @@ export const layerWithOptions = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
       ) {
-        const skipT3Mcp = options.configureMcp === false || (yield* shellModeEnabled);
-        if (skipT3Mcp) {
-          return yield* mcpSessions
-            .clear(threadId)
-            .pipe(Effect.as<PreparedMcpCredential>({ mcpCredentialId: undefined, issued: false }));
-        }
         return yield* mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
+            const skipT3Mcp = options.configureMcp === false || (yield* shellModeEnabled);
+            if (skipT3Mcp) {
+              return yield* mcpSessions
+                .clear(threadId)
+                .pipe(
+                  Effect.as<PreparedMcpCredential>({ mcpCredentialId: undefined, issued: false }),
+                );
+            }
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               browser: browserToolsAvailable,
