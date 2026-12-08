@@ -2,7 +2,7 @@ import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsi
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
@@ -24,6 +24,14 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { cacheHitRateTone, type CacheHitRateTone } from "./contextCacheMetrics";
+
+const ASSISTANT_CACHE_TONE_CLASS: Record<CacheHitRateTone, string> = {
+  neutral: "text-muted-foreground",
+  high: "text-success",
+  medium: "text-warning",
+  low: "text-error",
+};
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -213,7 +221,16 @@ function AssistantMessageMeta({
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
+  const providerTurnId = projectedItem?.item.providerTurnId ?? null;
+  const turnCacheMetric =
+    !message.streaming && providerTurnId !== null
+      ? (ctx.threadCacheMetrics?.byProviderTurnId.get(providerTurnId) ?? null)
+      : null;
+  const turnCacheTone =
+    turnCacheMetric !== null ? cacheHitRateTone(turnCacheMetric.hitPercentage) : "neutral";
 
   return (
     <div
@@ -247,6 +264,31 @@ function AssistantMessageMeta({
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
         </SharedTooltipTrigger>
       )}
+      {turnCacheMetric !== null ? (
+        <>
+          <span aria-hidden="true" className="text-muted-foreground/50">
+            ·
+          </span>
+          <SharedTooltipTrigger
+            render={
+              <span
+                data-testid="assistant-message-cache-rate"
+                className={cn("text-xs tabular-nums", ASSISTANT_CACHE_TONE_CLASS[turnCacheTone])}
+              />
+            }
+            label={
+              <span className="flex flex-col gap-0.5 tabular-nums">
+                <span>{gt`Cache hit rate: ${{ percent: turnCacheMetric.hitPercentage }}%`}</span>
+                <span className="text-muted-foreground">
+                  {gt`${{ cached: turnCacheMetric.cachedInputTokens.toLocaleString(locale) }} / ${{ total: turnCacheMetric.inputTokens.toLocaleString(locale) }} input tokens`}
+                </span>
+              </span>
+            }
+          >
+            {gt`Cache ${{ percent: turnCacheMetric.hitPercentage }}%`}
+          </SharedTooltipTrigger>
+        </>
+      ) : null}
     </div>
   );
 }

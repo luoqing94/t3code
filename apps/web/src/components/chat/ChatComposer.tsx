@@ -329,6 +329,11 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { ComposerContextPill } from "./ComposerContextPill";
+import { ComposerCachePill } from "./ComposerCachePill";
+import { resolveContextPillDisplay, type ThreadCacheMetrics } from "./contextCacheMetrics";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -514,6 +519,8 @@ export interface ChatComposerProps {
     | undefined;
 
   onCompactContext: () => void;
+  contextWindow?: ContextWindowSnapshot | null;
+  cacheMetrics?: ThreadCacheMetrics;
   onSend: (
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -3880,6 +3887,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
+  const selectedContextWindowOptionLabel = (() => {
+    const model = selectedProviderModels.find((entry) => entry.slug === selectedModel);
+    const descriptor = model?.capabilities?.optionDescriptors?.find(
+      (entry) => entry.id === "contextWindow" && entry.type === "select",
+    );
+    if (!descriptor || descriptor.type !== "select") return null;
+    return getProviderOptionCurrentLabel(
+      descriptor,
+      selectedModelSelection,
+      reportedModelSelection,
+    );
+  })();
+  const contextPillDisplay = resolveContextPillDisplay(
+    props.contextWindow ?? null,
+    selectedContextWindowOptionLabel,
+  );
+  const showContextAndCachePills =
+    !dictationTakesFooter && multipleModelSelections === null && props.cacheMetrics !== undefined;
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton
       onOpenPicker={() => composerAttachInputRef.current?.click()}
@@ -4315,8 +4340,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                {!dictationTakesFooter && (composerAttachButton || showContextAndCachePills) ? (
+                  <div className="me-2 flex shrink-0 items-center gap-1">
+                    {composerAttachButton}
+                    {showContextAndCachePills ? (
+                      <>
+                        <ComposerContextPill display={contextPillDisplay} />
+                        {props.cacheMetrics ? (
+                          <ComposerCachePill metrics={props.cacheMetrics} />
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"

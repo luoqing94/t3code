@@ -22001,5 +22001,20 @@
   "08ec49219b8af68b": "Listing this disk image needs more than 128 MB of data.",
   "4759a926847895e6": "This disk image contains more than 100,000 entries.",
   "329513aa4f6f5551": "This disk image uses a compression format that cannot be previewed. Zlib and ADC images are supported.",
-  "9f09c8b236bb151d": "This file is stored compressed and cannot be previewed."
+  "9f09c8b236bb151d": "This file is stored compressed and cannot be previewed.",
+  "8daf84895216d443": ["Cache hit rate: ", ["percent"], "%"],
+  "d046792f9e57d5e7": ["Cache ", ["percent"], "%"],
+  "1adfdd96198cbffa": "Cache hit rate",
+  "2ac19c90965aa49c": "Session total",
+  "a88429faa03bc7b0": "Cache TTL",
+  "8f770b9b8aa263fc": "Turn history",
+  "987330a6318d8f40": "No cache usage recorded yet. Send a message to see hit rates.",
+  "dc578ce2dd4f7f2c": ["Show more (", ["count"], ")"],
+  "be6c6410822afb23": ["Context window: ", ["used"], "% used"],
+  "3d254c7b5fe0d0b7": ["Context window: ", ["value"]],
+  "c7544b1b91c150cf": "Used",
+  "a1837e8970bd115d": [["count"], " tokens"],
+  "0a2c506188b54bc7": "Context limit",
+  "8566079a9b29c819": "Remaining",
+  "e4dc2d123b86ac8f": [["cached"], " / ", ["total"], " input tokens"]
 }

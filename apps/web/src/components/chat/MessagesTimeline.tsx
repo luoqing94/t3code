@@ -304,6 +304,7 @@ interface MessagesTimelineProps {
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
+  threadCacheMetrics?: TimelineRowSharedState["threadCacheMetrics"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
    * opened from here.
@@ -424,6 +425,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenThread,
   renderHtmlRender,
   turnItemSource,
+  threadCacheMetrics,
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
@@ -1114,6 +1116,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenThread,
     renderHtmlRender,
     turnItemSource,
+    ...(threadCacheMetrics ? { threadCacheMetrics } : {}),
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
