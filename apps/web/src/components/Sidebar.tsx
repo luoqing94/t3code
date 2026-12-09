@@ -104,6 +104,7 @@ import {
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
+import { findPreviousActiveThread } from "../activeThreadHistoryStore";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -3112,6 +3113,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
       // Traversal runs before a focused editor can consume the key. Jumps wait for the
       // bubble phase, because focused widgets (the SSH host suggestions) claim them.
+      if (capture && command === "thread.previousActive") {
+        if (event.repeat || event.isComposing || blockConfirmationShortcut(event)) return;
+        const targetRef = findPreviousActiveThread(routeThreadRef, (candidate) =>
+          threadByKey.has(scopedThreadKey(candidate)),
+        );
+        if (!targetRef) return;
+        event.preventDefault();
+        event.stopPropagation();
+        navigateToThread(targetRef);
+        return;
+      }
       const traversalDirection = capture ? threadTraversalDirectionFromCommand(command) : null;
       const jumpIndex = capture ? null : threadJumpIndexFromCommand(command ?? "");
       if (traversalDirection === null && jumpIndex === null) return;

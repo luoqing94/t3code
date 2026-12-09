@@ -144,6 +144,7 @@ import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy"
 import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
   use,
@@ -237,7 +238,8 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { shortcutLabelForCommand } from "../keybindings";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
+import { recordActiveThread } from "../activeThreadHistoryStore";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
@@ -3718,9 +3720,40 @@ export default function ChatView(props: ChatViewProps) {
     addFolders: addDroppedFoldersToComposer,
   });
 
+  const markThreadActiveOnInteraction = () => {
+    if (!isServerThread || embedded || backgroundThread) return;
+    recordActiveThread(routeThreadRef);
+  };
+  const markThreadActiveOnKeyDown = (event: ReactKeyboardEvent) => {
+    if (!isServerThread || embedded || backgroundThread) return;
+    if (
+      event.key === "Control" ||
+      event.key === "Meta" ||
+      event.key === "Shift" ||
+      event.key === "Alt"
+    ) {
+      return;
+    }
+    const command = resolveShortcutCommand(event.nativeEvent, keybindings);
+    if (
+      command === "thread.previousActive" ||
+      command === "navigation.back" ||
+      command === "navigation.forward" ||
+      command === "thread.previous" ||
+      command === "thread.next" ||
+      command === "commandPalette.toggle"
+    ) {
+      return;
+    }
+    recordActiveThread(routeThreadRef);
+  };
+
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
+      onPointerDownCapture={markThreadActiveOnInteraction}
+      onWheelCapture={markThreadActiveOnInteraction}
+      onKeyDownCapture={markThreadActiveOnKeyDown}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       {embedded ? null : (
