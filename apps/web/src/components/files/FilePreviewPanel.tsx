@@ -59,10 +59,13 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
@@ -1604,6 +1607,35 @@ function FilePreviewPanelContent({
       : tableDelimiter
         ? setRenderTablePreferred
         : setRenderBrowserFilePreferred;
+  const toggleRenderedShortcutLabel = shortcutLabelForCommand(
+    keybindings,
+    "filePreview.toggleRendered",
+  );
+  const toggleRendered = () => {
+    const pressed = !rendered;
+    setRenderedPreferred(pressed);
+    setHandledReveal(
+      pressed && relativePath !== null ? { path: relativePath, requestId: revealRequestId } : null,
+    );
+  };
+  const handlePanelKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (
+      !openInShortcutEnabled ||
+      !canToggleRendered ||
+      !renderedMode ||
+      event.defaultPrevented ||
+      isCommandPaletteOpen() ||
+      (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
+    )
+      return;
+    if (resolveShortcutCommand(event.nativeEvent, keybindings) !== "filePreview.toggleRendered")
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) {
+      toggleRendered();
+    }
+  };
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1718,7 +1750,11 @@ function FilePreviewPanelContent({
 
   const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div
+      tabIndex={-1}
+      onKeyDownCapture={handlePanelKeyDownCapture}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background outline-none"
+    >
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
@@ -1759,17 +1795,13 @@ function FilePreviewPanelContent({
           ) : null}
           {canToggleRendered && renderedMode ? (
             <FileSurfaceAction
-              label={renderedToggleLabel(renderedMode, rendered, m)}
+              label={
+                toggleRenderedShortcutLabel
+                  ? `${renderedToggleLabel(renderedMode, rendered, m)} (${toggleRenderedShortcutLabel})`
+                  : renderedToggleLabel(renderedMode, rendered, m)
+              }
               pressed={rendered}
-              onPress={() => {
-                const pressed = !rendered;
-                setRenderedPreferred(pressed);
-                setHandledReveal(
-                  pressed && relativePath !== null
-                    ? { path: relativePath, requestId: revealRequestId }
-                    : null,
-                );
-              }}
+              onPress={toggleRendered}
             >
               {rendered ? (
                 <Code2Icon className="size-3.5" />

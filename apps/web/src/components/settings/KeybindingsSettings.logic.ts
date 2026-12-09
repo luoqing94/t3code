@@ -276,7 +276,7 @@ const KEYBINDING_GROUPS = [
   { id: "threads", title: msg("Threads"), prefixes: ["thread", "chat", "pullRequest"] },
   { id: "composer", title: msg("Composer"), prefixes: ["composer", "modelPicker"] },
   { id: "terminal", title: msg("Terminal"), prefixes: ["terminal"] },
-  { id: "preview", title: msg("Preview & diff"), prefixes: ["preview", "diff"] },
+  { id: "preview", title: msg("Preview & diff"), prefixes: ["preview", "diff", "filePreview"] },
   {
     id: "appearance",
     title: msg("Appearance"),
@@ -515,6 +515,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "preview.zoomIn": msg("Preview: Zoom In"),
   "preview.zoomOut": msg("Preview: Zoom Out"),
   "preview.resetZoom": msg("Preview: Reset Zoom"),
+  "filePreview.toggleRendered": msg("File Preview: Toggle Rendered View"),
   "commandPalette.toggle": msg("Command Palette: Toggle"),
   "filePicker.toggle": msg("File Picker: Toggle"),
   "projectSearch.toggle": msg("Project Search: Toggle"),
