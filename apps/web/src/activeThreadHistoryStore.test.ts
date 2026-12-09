@@ -19,20 +19,41 @@ describe("activeThreadHistoryStore", () => {
     clearActiveThreadHistory();
   });
 
-  it("pings back and forth between two active threads", () => {
+  it("skips current thread without popping and pops the first non-current thread", () => {
+    const d = ref("thread-d");
+    const a = ref("thread-a");
+    const c = ref("thread-c");
+
+    recordActiveThread(d);
+    recordActiveThread(a);
+    recordActiveThread(c);
+    // Stack: [C, A, D]
+
+    // On C -> skips C (keeps it), pops A -> stack becomes [C, D]
+    expect(findPreviousActiveThread(c, () => true)).toEqual(a);
+    // On A without interacting -> pops C -> stack becomes [D]
+    expect(findPreviousActiveThread(a, () => true)).toEqual(c);
+    // On C without interacting -> pops D -> stack becomes []
+    expect(findPreviousActiveThread(c, () => true)).toEqual(d);
+    // Stack is now empty
+    expect(findPreviousActiveThread(d, () => true)).toBeNull();
+  });
+
+  it("preserves non-consecutive duplicates and suppresses consecutive top-of-stack duplicates", () => {
     const a = ref("thread-a");
     const c = ref("thread-c");
 
     recordActiveThread(a);
+    recordActiveThread(a); // consecutive duplicate ignored
     recordActiveThread(c);
+    recordActiveThread(a); // non-consecutive duplicate kept -> stack: [A, C, A]
 
-    // On C -> jumps to A
+    // On A -> skips A, pops C -> stack: [A, A]
+    expect(findPreviousActiveThread(a, () => true)).toEqual(c);
+    // On C -> pops first A -> stack: [A]
     expect(findPreviousActiveThread(c, () => true)).toEqual(a);
-    // On A without interacting -> jumps back to C
-    expect(findPreviousActiveThread(a, () => true)).toEqual(c);
-    // Interact on A -> jumps back to C
-    recordActiveThread(a);
-    expect(findPreviousActiveThread(a, () => true)).toEqual(c);
+    // On A -> only A remains -> returns null
+    expect(findPreviousActiveThread(a, () => true)).toBeNull();
   });
 
   it("skips visited threads that never had interaction (C1)", () => {
@@ -41,11 +62,11 @@ describe("activeThreadHistoryStore", () => {
     const c = ref("thread-c");
 
     recordActiveThread(a);
-    // User visits B without interacting (C1)
-    expect(findPreviousActiveThread(b, () => true)).toEqual(a);
-
-    // User then interacts on C (C2) -> previous active is still A, skipping B
+    // User interacts on C (C2) after visiting B without interacting -> stack: [C, A]
     recordActiveThread(c);
+    // On B (uninteracted) -> pops C
+    expect(findPreviousActiveThread(b, () => true)).toEqual(c);
+    // On C -> pops A
     expect(findPreviousActiveThread(c, () => true)).toEqual(a);
   });
 
@@ -57,12 +78,13 @@ describe("activeThreadHistoryStore", () => {
     recordActiveThread(a);
     recordActiveThread(b);
     recordActiveThread(c);
+    // Stack: [C, B, A]
 
-    // B was deleted -> should skip B and return A
+    // B was deleted -> should prune B and pop A -> stack becomes [C]
     const existing = new Set(["thread-a", "thread-c"]);
     expect(findPreviousActiveThread(c, (item) => existing.has(item.threadId))).toEqual(a);
-    // After pruning, even if B is added back to existing set, it was pruned from history
-    expect(findPreviousActiveThread(c, () => true)).toEqual(a);
+    // After pruning B and popping A, only C remains in history
+    expect(findPreviousActiveThread(c, () => true)).toBeNull();
   });
 
   it("caps history at 30 entries", () => {

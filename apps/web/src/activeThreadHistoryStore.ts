@@ -32,15 +32,10 @@ function readStorage(): Array<ScopedThreadRef> {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const seen = new Set<string>();
     const entries: Array<ScopedThreadRef> = [];
     for (const item of parsed) {
       if (!isValidStoredEntry(item)) continue;
-      const ref = scopeThreadRef(item.environmentId, item.threadId);
-      const key = scopedThreadKey(ref);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      entries.push(ref);
+      entries.push(scopeThreadRef(item.environmentId, item.threadId));
       if (entries.length >= MAX_ENTRIES) break;
     }
     return entries;
@@ -80,10 +75,7 @@ export function recordActiveThread(ref: ScopedThreadRef): void {
   if (history[0] !== undefined && scopedThreadKey(history[0]) === key) {
     return;
   }
-  const next = [ref, ...history.filter((entry) => scopedThreadKey(entry) !== key)].slice(
-    0,
-    MAX_ENTRIES,
-  );
+  const next = [ref, ...history].slice(0, MAX_ENTRIES);
   history = next;
   writeStorage(next);
 }
@@ -95,22 +87,24 @@ export function findPreviousActiveThread(
   ensureLoaded();
   const currentKey = currentRef ? scopedThreadKey(currentRef) : null;
   let target: ScopedThreadRef | null = null;
-  let pruned = false;
+  let mutated = false;
   const kept: Array<ScopedThreadRef> = [];
 
   for (const entry of history) {
     const key = scopedThreadKey(entry);
     if (!exists(entry)) {
-      pruned = true;
+      mutated = true;
+      continue;
+    }
+    if (target === null && key !== currentKey) {
+      target = entry;
+      mutated = true;
       continue;
     }
     kept.push(entry);
-    if (target === null && key !== currentKey) {
-      target = entry;
-    }
   }
 
-  if (pruned) {
+  if (mutated) {
     history = kept;
     writeStorage(kept);
   }

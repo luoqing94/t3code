@@ -581,11 +581,14 @@ export default function ChatView(props: ChatViewProps) {
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
+  const hasRecordedActiveInteractionRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
   useLayoutEffect(() => {
     currentRouteThreadKeyRef.current = routeThreadKey;
+    hasRecordedActiveInteractionRef.current = false;
     return () => {
       currentRouteThreadKeyRef.current = null;
+      hasRecordedActiveInteractionRef.current = false;
     };
   }, [routeThreadKey]);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -3721,11 +3724,26 @@ export default function ChatView(props: ChatViewProps) {
   });
 
   const markThreadActiveOnInteraction = () => {
-    if (!isServerThread || embedded || backgroundThread) return;
+    if (
+      hasRecordedActiveInteractionRef.current ||
+      !isServerThread ||
+      embedded ||
+      backgroundThread
+    ) {
+      return;
+    }
+    hasRecordedActiveInteractionRef.current = true;
     recordActiveThread(routeThreadRef);
   };
   const markThreadActiveOnKeyDown = (event: ReactKeyboardEvent) => {
-    if (!isServerThread || embedded || backgroundThread) return;
+    if (
+      hasRecordedActiveInteractionRef.current ||
+      !isServerThread ||
+      embedded ||
+      backgroundThread
+    ) {
+      return;
+    }
     if (
       event.key === "Control" ||
       event.key === "Meta" ||
@@ -3745,6 +3763,7 @@ export default function ChatView(props: ChatViewProps) {
     ) {
       return;
     }
+    hasRecordedActiveInteractionRef.current = true;
     recordActiveThread(routeThreadRef);
   };
 
