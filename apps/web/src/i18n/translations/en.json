@@ -22018,5 +22018,7 @@
   "8566079a9b29c819": "Remaining",
   "e4dc2d123b86ac8f": [["cached"], " / ", ["total"], " input tokens"],
   "38d19f865a751929": "File Preview: Toggle Rendered View",
-  "c5ddf7af6ed456cc": "Thread: Previous Active"
+  "c5ddf7af6ed456cc": "Thread: Previous Active",
+  "ef6872ef8d2e49b0": "File Preview: Navigate Back",
+  "24e156f57f9a0230": "File Preview: Navigate Forward"
 }

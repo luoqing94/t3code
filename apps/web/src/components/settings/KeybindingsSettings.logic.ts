@@ -516,6 +516,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "preview.zoomOut": msg("Preview: Zoom Out"),
   "preview.resetZoom": msg("Preview: Reset Zoom"),
   "filePreview.toggleRendered": msg("File Preview: Toggle Rendered View"),
+  "filePreview.back": msg("File Preview: Navigate Back"),
+  "filePreview.forward": msg("File Preview: Navigate Forward"),
   "commandPalette.toggle": msg("Command Palette: Toggle"),
   "filePicker.toggle": msg("File Picker: Toggle"),
   "projectSearch.toggle": msg("Project Search: Toggle"),

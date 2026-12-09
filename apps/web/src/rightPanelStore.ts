@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { recordFilePreviewLocation } from "./filePreviewHistoryStore";
 import { m } from "./i18n/messages";
 import { resolveStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
@@ -1083,11 +1084,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               (surface): surface is Extract<RightPanelSurface, { kind: "file" }> =>
                 surface.id === surfaceId && surface.kind === "file",
             );
-            const surface = fileSurface(
-              relativePath,
-              normalizeRevealLine(line),
-              ++lastFileRevealRequestId,
-            );
+            const normalizedLine = normalizeRevealLine(line);
+            recordFilePreviewLocation(ref, relativePath, normalizedLine);
+            const surface = fileSurface(relativePath, normalizedLine, ++lastFileRevealRequestId);
             return {
               ...current,
               isOpen: true,

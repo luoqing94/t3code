@@ -60,12 +60,19 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import {
+  recordFilePreviewLocation,
+  runWithoutRecordingFilePreviewHistory,
+  stepFilePreviewHistory,
+} from "~/filePreviewHistoryStore";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
@@ -1618,22 +1625,53 @@ function FilePreviewPanelContent({
       pressed && relativePath !== null ? { path: relativePath, requestId: revealRequestId } : null,
     );
   };
+  const handlePanelPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!openInShortcutEnabled || relativePath === null || attachment !== undefined || isFolder) {
+      return;
+    }
+    for (const node of event.nativeEvent.composedPath()) {
+      if (!(node instanceof Element)) continue;
+      const lineAttr = node.getAttribute("data-line");
+      if (!lineAttr) continue;
+      const parsed = Number.parseInt(lineAttr, 10);
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        recordFilePreviewLocation(threadRef, relativePath, parsed);
+      }
+      return;
+    }
+  };
   const handlePanelKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (
       !openInShortcutEnabled ||
-      !canToggleRendered ||
-      !renderedMode ||
       event.defaultPrevented ||
       isCommandPaletteOpen() ||
       (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
     )
       return;
-    if (resolveShortcutCommand(event.nativeEvent, keybindings) !== "filePreview.toggleRendered")
+    const command = resolveShortcutCommand(event.nativeEvent, keybindings);
+    if (command === "filePreview.toggleRendered") {
+      if (!canToggleRendered || !renderedMode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        toggleRendered();
+      }
       return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!event.repeat) {
-      toggleRendered();
+    }
+    if (command === "filePreview.back" || command === "filePreview.forward") {
+      if (event.repeat || event.nativeEvent.isComposing) return;
+      const target = stepFilePreviewHistory(
+        threadRef,
+        command === "filePreview.back" ? "back" : "forward",
+      );
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      runWithoutRecordingFilePreviewHistory(() => {
+        useRightPanelStore
+          .getState()
+          .openFile(threadRef, target.relativePath, target.line ?? undefined);
+      });
     }
   };
   const canOpenInBrowser =
@@ -1752,6 +1790,7 @@ function FilePreviewPanelContent({
   return (
     <div
       tabIndex={-1}
+      onPointerDownCapture={handlePanelPointerDownCapture}
       onKeyDownCapture={handlePanelKeyDownCapture}
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background outline-none"
     >
