@@ -48,7 +48,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
-import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+import { Columns2Icon, FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -61,7 +61,9 @@ import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
+  type UIEvent as ReactUIEvent,
 } from "react";
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
@@ -192,6 +194,7 @@ const MermaidFilePreview = lazy(() =>
 
 const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
 const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
+const SPLIT_MARKDOWN_STORAGE_KEY = "t3code.splitMarkdown";
 const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
 type FilePostRender = <LAnnotation>(
@@ -1321,6 +1324,133 @@ function RenderedMarkdownSurface({
   );
 }
 
+function findVerticalScrollTarget(container: HTMLElement | null): HTMLElement | null {
+  if (!container) return null;
+  if (container.scrollHeight > container.clientHeight + 1) {
+    return container;
+  }
+  const stack: Array<HTMLElement> = Array.from(container.children).filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  while (stack.length > 0) {
+    const node = stack.shift()!;
+    if (node.scrollHeight > node.clientHeight + 1) {
+      const style = window.getComputedStyle(node);
+      if (style.overflowY === "auto" || style.overflowY === "scroll") {
+        return node;
+      }
+    }
+    for (const child of node.children) {
+      if (child instanceof HTMLElement) {
+        stack.push(child);
+      }
+    }
+  }
+  return null;
+}
+
+function MarkdownSplitPreview({
+  left,
+  right,
+}: {
+  readonly left: ReactNode;
+  readonly right: ReactNode;
+}) {
+  const leftPaneRef = useRef<HTMLDivElement>(null);
+  const rightPaneRef = useRef<HTMLDivElement>(null);
+  const leftScrollerRef = useRef<HTMLElement | null>(null);
+  const rightScrollerRef = useRef<HTMLElement | null>(null);
+  const lastScrollTopRef = useRef<{ left: number; right: number }>({ left: 0, right: 0 });
+  const syncingSideRef = useRef<"left" | "right" | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any pending scroll-sync animation frame on unmount
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const handlePaneScrollCapture =
+    (side: "left" | "right") => (event: ReactUIEvent<HTMLDivElement>) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const maxScroll = target.scrollHeight - target.clientHeight;
+      if (maxScroll <= 1) return;
+
+      if (side === "left") {
+        leftScrollerRef.current = target;
+      } else {
+        rightScrollerRef.current = target;
+      }
+
+      const nextTop = target.scrollTop;
+      if (Math.abs(nextTop - lastScrollTopRef.current[side]) < 0.5) {
+        return;
+      }
+      lastScrollTopRef.current[side] = nextTop;
+
+      if (syncingSideRef.current === side) {
+        return;
+      }
+
+      const otherSide = side === "left" ? "right" : "left";
+      const otherPane = otherSide === "left" ? leftPaneRef.current : rightPaneRef.current;
+      let otherScroller = otherSide === "left" ? leftScrollerRef.current : rightScrollerRef.current;
+      if (
+        !otherScroller ||
+        !otherScroller.isConnected ||
+        otherScroller.scrollHeight <= otherScroller.clientHeight + 1
+      ) {
+        otherScroller = findVerticalScrollTarget(otherPane);
+        if (otherSide === "left") {
+          leftScrollerRef.current = otherScroller;
+        } else {
+          rightScrollerRef.current = otherScroller;
+        }
+      }
+      if (!otherScroller) return;
+
+      const otherMaxScroll = otherScroller.scrollHeight - otherScroller.clientHeight;
+      if (otherMaxScroll <= 1) return;
+
+      const ratio = Math.min(1, Math.max(0, nextTop / maxScroll));
+      const targetTop = ratio * otherMaxScroll;
+      syncingSideRef.current = otherSide;
+      lastScrollTopRef.current[otherSide] = targetTop;
+      otherScroller.scrollTop = targetTop;
+
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+      rafRef.current = window.requestAnimationFrame(() => {
+        syncingSideRef.current = null;
+        rafRef.current = null;
+      });
+    };
+
+  return (
+    <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-2 divide-x divide-border/70">
+      <div
+        ref={leftPaneRef}
+        onScrollCapture={handlePaneScrollCapture("left")}
+        className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+      >
+        {left}
+      </div>
+      <div
+        ref={rightPaneRef}
+        onScrollCapture={handlePaneScrollCapture("right")}
+        className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+      >
+        {right}
+      </div>
+    </div>
+  );
+}
+
 function renderedToggleLabel(
   mode: "markdown" | "mermaid" | "html" | "table",
   rendered: boolean,
@@ -1464,6 +1594,11 @@ function FilePreviewPanelContent({
     false,
     Schema.Boolean,
   );
+  const [splitMarkdownPreferred, setSplitMarkdownPreferred] = useLocalStorage(
+    SPLIT_MARKDOWN_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
     RENDER_BROWSER_FILE_STORAGE_KEY,
     true,
@@ -1492,7 +1627,10 @@ function FilePreviewPanelContent({
     revealLine === null ||
     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
-  const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
+  const splitMarkdownView =
+    markdownRenderable && splitMarkdownPreferred && attachment === undefined;
+  const renderMarkdown =
+    markdownRenderable && renderMarkdownPreferred && !splitMarkdownView && revealHandled;
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
@@ -1619,6 +1757,9 @@ function FilePreviewPanelContent({
     "filePreview.toggleRendered",
   );
   const toggleRendered = () => {
+    if (isMarkdown && splitMarkdownView) {
+      setSplitMarkdownPreferred(false);
+    }
     const pressed = !rendered;
     setRenderedPreferred(pressed);
     setHandledReveal(
@@ -1831,6 +1972,15 @@ function FilePreviewPanelContent({
               compact
               fileManagerAction={fileManagerAction}
             />
+          ) : null}
+          {markdownRenderable && attachment === undefined ? (
+            <FileSurfaceAction
+              label={splitMarkdownView ? gt`Exit side-by-side preview` : gt`Side-by-side preview`}
+              pressed={splitMarkdownView}
+              onPress={() => setSplitMarkdownPreferred(!splitMarkdownPreferred)}
+            >
+              <Columns2Icon className="size-3.5" />
+            </FileSurfaceAction>
           ) : null}
           {canToggleRendered && renderedMode ? (
             <FileSurfaceAction
@@ -2075,6 +2225,55 @@ function FilePreviewPanelContent({
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
+            ) : isMarkdown && splitMarkdownView ? (
+              <MarkdownSplitPreview
+                key={`split:${threadRef.threadId}:${relativePath}`}
+                left={
+                  file.data.truncated ||
+                  file.data.readOnly === true ||
+                  isHostFile ||
+                  !canWriteFiles ? (
+                    <SourceFilePreview
+                      key={`${threadRef.threadId}:${relativePath}`}
+                      name={relativePath}
+                      text={file.data.contents}
+                      cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
+                      onPostRender={fileLineReveal("codeView")}
+                      wordWrap={wordWrap}
+                    />
+                  ) : (
+                    <DiffWorkerPoolProvider>
+                      <EditableFileSurface
+                        key={`${threadRef.threadId}:${relativePath}:${resolvedTheme}`}
+                        environmentId={environmentId}
+                        projectId={projectId}
+                        cwd={cwd}
+                        relativePath={relativePath}
+                        composerDraftTarget={composerDraftTarget}
+                        contents={file.data.contents}
+                        resolvedTheme={resolvedTheme}
+                        revealRequestId={revealRequestId}
+                        wordWrap={wordWrap}
+                        onPostRender={fileLineReveal("virtualizer")}
+                        onPendingChange={onPendingChange}
+                        onEditorChange={handleEditorChangeStable}
+                      />
+                    </DiffWorkerPoolProvider>
+                  )
+                }
+                right={
+                  <ChunkedMarkdown
+                    {...splitMarkdown(file.data.contents)}
+                    cwd={cwd}
+                    relativePath={relativePath}
+                    threadRef={threadRef}
+                    workspaceMutationId={withRefreshRevision(
+                      workspaceMutationId,
+                      fileRefreshRevision,
+                    )}
+                  />
+                }
+              />
             ) : isMarkdown && renderMarkdown ? (
               <RenderedMarkdownSurface
                 key={relativePath}
