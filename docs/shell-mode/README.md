@@ -1,0 +1,92 @@
+# T3 Code（Shell Mode Fork）增强功能与使用指南
+
+本分支（`feat/shell-mode`）基于上游 [pingdotgg/t3code](https://github.com/pingdotgg/t3code)，以最小侵入方式增量扩展了一组面向日常高频开发的功能与快捷键，同时保持与官方版本完全隔离安装。
+
+---
+
+## 一、安装与升级（Linux CLI）
+
+本 fork 使用独立的安装目录（默认 `~/.t3-shell`），不会覆盖官方 `pingdotgg/t3code` 的 `~/.t3`。
+
+### 一键安装 / 升级到最新版
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luoqing94/t3code/feat/shell-mode/scripts/install-fork.sh | sh
+export PATH="$HOME/.t3-shell/bin:$PATH"
+t3 --version
+```
+
+### 安装指定版本
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luoqing94/t3code/feat/shell-mode/scripts/install-fork.sh | T3CODE_VERSION=0.1.13-shell.6 sh
+```
+
+### 常用环境变量
+
+| 变量                     | 默认值              | 说明                                      |
+| ------------------------ | ------------------- | ----------------------------------------- |
+| `T3CODE_VERSION`         | 最新 GitHub Release | 指定要安装的版本号（如 `0.1.13-shell.6`） |
+| `T3CODE_HOME`            | `~/.t3-shell`       | 数据与运行目录                            |
+| `T3CODE_INSTALL_BIN_DIR` | `~/.t3-shell/bin`   | `t3` 可执行文件安装目录                   |
+| `T3CODE_FORK_REPO`       | `luoqing94/t3code`  | 发布仓库                                  |
+
+### 启动
+
+```bash
+t3
+```
+
+---
+
+## 二、Fork 增强功能一览
+
+### 1. Shell 模式（`shellMode`）
+
+- **作用**：跳过 T3 内置 MCP 与 agent 注入，以更纯净的方式直接运行底层 CLI agent。
+- **入口**：**设置（Settings） → 通用 / 高级设置** 中开启 **Shell 模式**。
+
+### 2. 空闲 Provider 进程回收超时可配置
+
+- **作用**：支持按需自定义空闲 provider 进程的超时回收时间，避免频繁重启进程或长期占用资源。
+- **入口**：**设置（Settings）** 中调整空闲进程超时时间。
+
+### 3. 上下文窗口与 Prompt Cache 命中率指示条
+
+- **作用**：在聊天输入框区域直观展示当前会话的**上下文窗口占用**与 **Prompt Cache 命中率**，方便判断上下文膨胀与缓存复用情况。
+
+### 4. 文件预览选中代码一键添加到对话附件
+
+- **作用**：在右侧文件预览面板中框选代码片段后，可直接一键作为文件附件添加到当前聊天输入框中，无需手动复制路径与行号。
+
+---
+
+## 三、新增快捷键（默认未绑定）
+
+为避免与现有习惯或系统快捷键冲突，本 fork 新增的快捷键均**默认未绑定**。
+
+### 配置方法
+
+1. 打开 **设置（Settings） → 快捷键（Keybindings）**
+2. 点击右上角 **添加快捷键（Add keybinding）**
+3. 在命令列表中搜索下方名称或命令 ID 并绑定按键
+
+### 命令列表
+
+| 命令名称（中文 / 英文）                                        | 命令 ID                      | 所属分组                       | 行为说明                                                                                                                                                     |
+| -------------------------------------------------------------- | ---------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 文件预览：切换渲染视图<br>`File Preview: Toggle Rendered View` | `filePreview.toggleRendered` | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，切换 Markdown 等文件的渲染视图与源码视图                                                                                           |
+| 文件预览：后退<br>`File Preview: Navigate Back`                | `filePreview.back`           | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，沿浏览历史后退（支持跨文件及同文件行号跳转，按会话独立记录）                                                                       |
+| 文件预览：前进<br>`File Preview: Navigate Forward`             | `filePreview.forward`        | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，沿浏览历史前进                                                                                                                     |
+| 会话：上一个活动会话<br>`Thread: Previous Active`              | `thread.previousActive`      | 会话<br>`Thread`               | 切换到上一个**有过交互**（点击 / 滚轮 / 输入）的会话，自动跳过仅浏览未交互的会话；基于交互栈实现：跳过栈顶当前会话（不弹出），弹出并切换到首个非当前活动会话 |
+
+---
+
+## 四、发布流程（维护者）
+
+推送符合 `v<version>-shell.<n>` 格式的 tag 到 `fork` 仓库会自动触发 GitHub Actions 构建并发布 Linux CLI Release：
+
+```bash
+git tag v0.1.13-shell.6
+git push fork feat/shell-mode v0.1.13-shell.6
+```
