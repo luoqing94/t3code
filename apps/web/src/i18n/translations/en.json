@@ -22022,5 +22022,8 @@
   "ef6872ef8d2e49b0": "File Preview: Navigate Back",
   "24e156f57f9a0230": "File Preview: Navigate Forward",
   "73547ab47be99bf3": "Side-by-side preview",
-  "2483e32fa0d7833d": "Exit side-by-side preview"
+  "2483e32fa0d7833d": "Exit side-by-side preview",
+  "e6d6825e25d68a41": "File Preview: Go to Line",
+  "b38103085f631c4c": "Go to line",
+  "5408afc955b072dd": ["Go to line (1–", ["totalLines"], ")"]
 }

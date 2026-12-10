@@ -518,6 +518,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "filePreview.toggleRendered": msg("File Preview: Toggle Rendered View"),
   "filePreview.back": msg("File Preview: Navigate Back"),
   "filePreview.forward": msg("File Preview: Navigate Forward"),
+  "filePreview.goToLine": msg("File Preview: Go to Line"),
   "commandPalette.toggle": msg("Command Palette: Toggle"),
   "filePicker.toggle": msg("File Picker: Toggle"),
   "projectSearch.toggle": msg("Project Search: Toggle"),

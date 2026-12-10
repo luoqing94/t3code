@@ -87,6 +87,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "filePreview.toggleRendered",
   "filePreview.back",
   "filePreview.forward",
+  "filePreview.goToLine",
   "commandPalette.toggle",
   "filePicker.toggle",
   "projectSearch.toggle",

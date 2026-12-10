@@ -1451,6 +1451,88 @@ function MarkdownSplitPreview({
   );
 }
 
+function countTextLines(text: string): number {
+  if (text.length === 0) return 1;
+  let count = 1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function FileGoToLineBar({
+  totalLines,
+  focusRequestId,
+  onJump,
+  onClose,
+}: {
+  readonly totalLines: number | null;
+  readonly focusRequestId: number;
+  readonly onJump: (line: number) => void;
+  readonly onClose: (restoreFocus: boolean) => void;
+}) {
+  const gt = useGT();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState("");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- imperatively focuses and selects the go-to-line DOM input whenever the shortcut triggers
+  useEffect(() => {
+    if (focusRequestId <= 0) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [focusRequestId]);
+
+  const placeholder = totalLines !== null ? gt`Go to line (1–${{ totalLines }})` : gt`Go to line`;
+
+  const submit = () => {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) {
+      onClose(true);
+      return;
+    }
+    const match = /^(\d+)(?::\d*)?$/.exec(trimmed);
+    if (!match?.[1]) return;
+    const parsed = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(parsed)) return;
+    const clamped =
+      totalLines !== null ? Math.min(totalLines, Math.max(1, parsed)) : Math.max(1, parsed);
+    onJump(clamped);
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-3">
+      <div className="pointer-events-auto flex w-full max-w-xs items-center gap-1.5 rounded-lg border border-border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={() => onClose(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              submit();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose(true);
+            }
+          }}
+          placeholder={placeholder}
+          aria-label={gt`Go to line`}
+          className="w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+    </div>
+  );
+}
+
 function renderedToggleLabel(
   mode: "markdown" | "mermaid" | "html" | "table",
   rendered: boolean,
@@ -1701,7 +1783,21 @@ function FilePreviewPanelContent({
       }),
   });
   const isCopied = hasCopied && copiedPath === previewPath;
+  const panelRootRef = useRef<HTMLDivElement>(null);
   const contentFocusRef = useRef<HTMLDivElement>(null);
+  const [goToLineState, setGoToLineState] = useState<{ path: string; focusId: number } | null>(
+    null,
+  );
+  const canGoToLine =
+    previewPath !== null &&
+    relativePath !== null &&
+    attachment === undefined &&
+    !isFolder &&
+    !isMedia &&
+    !isDocument &&
+    !isPdf &&
+    file.data !== null;
+  const goToLineOpen = canGoToLine && goToLineState !== null && goToLineState.path === relativePath;
   const fileEditorRef = useRef<FileEditor | null>(null);
   const focusEditorFromContent = () => {
     const editor = fileEditorRef.current;
@@ -1813,6 +1909,18 @@ function FilePreviewPanelContent({
           .getState()
           .openFile(threadRef, target.relativePath, target.line ?? undefined);
       });
+      return;
+    }
+    if (command === "filePreview.goToLine") {
+      if (!canGoToLine || relativePath === null || event.repeat || event.nativeEvent.isComposing) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setGoToLineState((prev) => ({
+        path: relativePath,
+        focusId: (prev?.focusId ?? 0) + 1,
+      }));
     }
   };
   const canOpenInBrowser =
@@ -1930,6 +2038,7 @@ function FilePreviewPanelContent({
   const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
   return (
     <div
+      ref={panelRootRef}
       tabIndex={-1}
       onPointerDownCapture={handlePanelPointerDownCapture}
       onKeyDownCapture={handlePanelKeyDownCapture}
@@ -2077,8 +2186,29 @@ function FilePreviewPanelContent({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
-          className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+          className={cn(
+            "relative min-w-0 flex-1 flex-col overflow-hidden",
+            previewPath ? "flex" : "hidden",
+          )}
         >
+          {goToLineOpen && relativePath !== null && file.data ? (
+            <FileGoToLineBar
+              key={relativePath}
+              totalLines={file.data.truncated ? null : countTextLines(file.data.contents)}
+              focusRequestId={goToLineState.focusId}
+              onJump={(line) => {
+                setGoToLineState(null);
+                useRightPanelStore.getState().openFile(threadRef, relativePath, line);
+                (contentFocusRef.current ?? panelRootRef.current)?.focus();
+              }}
+              onClose={(restoreFocus) => {
+                setGoToLineState(null);
+                if (restoreFocus) {
+                  (contentFocusRef.current ?? panelRootRef.current)?.focus();
+                }
+              }}
+            />
+          ) : null}
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
             // 1px box workspace focus needs, and clips it so clicks in the file never reach it.

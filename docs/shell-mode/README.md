@@ -59,6 +59,11 @@ t3
 
 - **作用**：在右侧文件预览面板中框选代码片段后，可直接一键作为文件附件添加到当前聊天输入框中，无需手动复制路径与行号。
 
+### 5. Markdown 左右对照预览（双向同步滚动）
+
+- **作用**：打开 Markdown 文件时，可在预览工具栏点击分屏图标按钮，左侧显示可编辑/可框选引用的源码，右侧实时渲染 Markdown 预览，两侧滚动自动按比例双向同步。
+- **入口**：右侧文件预览面板顶部工具栏的 **左右对照预览** 按钮（仅 Markdown 文件显示，状态持久化在本地）。
+
 ---
 
 ## 三、新增快捷键（默认未绑定）
@@ -78,6 +83,7 @@ t3
 | 文件预览：切换渲染视图<br>`File Preview: Toggle Rendered View` | `filePreview.toggleRendered` | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，切换 Markdown 等文件的渲染视图与源码视图                                                                                           |
 | 文件预览：后退<br>`File Preview: Navigate Back`                | `filePreview.back`           | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，沿浏览历史后退（支持跨文件及同文件行号跳转，按会话独立记录）                                                                       |
 | 文件预览：前进<br>`File Preview: Navigate Forward`             | `filePreview.forward`        | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦时，沿浏览历史前进                                                                                                                     |
+| 文件预览：跳转到行<br>`File Preview: Go to Line`               | `filePreview.goToLine`       | 预览与差异<br>`Preview & diff` | 在右侧文件预览面板聚焦且打开文本文件时，弹出跳行输入框，输入行号（支持 `行` 或 `行:列`）回车定位并高亮，同时记入浏览历史                                     |
 | 会话：上一个活动会话<br>`Thread: Previous Active`              | `thread.previousActive`      | 会话<br>`Thread`               | 切换到上一个**有过交互**（点击 / 滚轮 / 输入）的会话，自动跳过仅浏览未交互的会话；基于交互栈实现：跳过栈顶当前会话（不弹出），弹出并切换到首个非当前活动会话 |
 
 ---
