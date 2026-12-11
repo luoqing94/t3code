@@ -22025,5 +22025,16 @@
   "2483e32fa0d7833d": "Exit side-by-side preview",
   "e6d6825e25d68a41": "File Preview: Go to Line",
   "b38103085f631c4c": "Go to line",
-  "5408afc955b072dd": ["Go to line (1–", ["totalLines"], ")"]
+  "5408afc955b072dd": ["Go to line (1–", ["totalLines"], ")"],
+  "ac36db3c404f7675": ["Showing active threads (", ["minutes"], "m)"],
+  "a84f905026cb9829": ["Show only active threads (", ["minutes"], "m)"],
+  "2b9bc0c6a51dc3e9": "No active threads",
+  "acf61e222a12bbef": "Show all threads",
+  "bae2f129d1fd972a": "Unmark as active",
+  "71504faa96297ce2": "Mark as active",
+  "cb66adaaf6304e1a": "Reset active thread window to default",
+  "92718c41174fb157": "Active thread window in minutes",
+  "7f64ac0b719aa09a": "Highlight threads with messages or agent runs within this window, and include them when filtering the sidebar to active threads.",
+  "3c35cf5491c0c620": "Active thread window",
+  "de364ca3554550f5": "recent active threads dot filter minutes sidebar"
 }

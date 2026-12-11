@@ -22,6 +22,8 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | "rename"
   | "regenerate-title"
+  | "mark-active"
+  | "unmark-active"
   | "mark-unread"
   | "share-guest"
   | "move-workspace"
@@ -111,6 +113,7 @@ export interface ThreadActionMenuState {
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
+  readonly isManualActive?: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
@@ -140,6 +143,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "find",
     "new-thread-on-branch",
     "project-settings",
+    "mark-active",
+    "unmark-active",
     "mark-unread",
     "share-guest",
     "copy",
@@ -192,6 +197,21 @@ export function buildThreadActionMenuItems(
           state.isPinned
             ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+        ]
+      : []),
+    ...(state.isManualActive !== undefined
+      ? [
+          state.isManualActive
+            ? {
+                id: "unmark-active" as const,
+                label: resolve(msg("Unmark as active")),
+                icon: "timer",
+              }
+            : {
+                id: "mark-active" as const,
+                label: resolve(msg("Mark as active")),
+                icon: "timer",
+              },
         ]
       : []),
     ...(state.supports.settlement

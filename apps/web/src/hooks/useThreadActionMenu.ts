@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -19,6 +19,7 @@ import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
+import { useRecentActiveThreadsStore } from "../recentActiveThreadsStore";
 import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
@@ -137,6 +138,10 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const threadKey = scopedThreadKey(threadRef);
+    const isManualActive = useRecentActiveThreadsStore
+      .getState()
+      .manualActiveThreadKeys.includes(threadKey);
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -148,6 +153,7 @@ export function useThreadActionMenu(input: {
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+      isManualActive,
       canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
       isRegeneratingTitle,
       isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -277,6 +283,12 @@ export function useThreadActionMenu(input: {
           if (toast) toastManager.add(toast);
           return;
         }
+        case "mark-active":
+          useRecentActiveThreadsStore.getState().setManualActiveThread(threadKey, true);
+          return;
+        case "unmark-active":
+          useRecentActiveThreadsStore.getState().setManualActiveThread(threadKey, false);
+          return;
         case "mark-unread":
           markThreadUnread(threadRef);
           return;

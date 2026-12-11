@@ -3,6 +3,12 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
+import {
+  DEFAULT_RECENT_ACTIVE_WINDOW_MINUTES,
+  MAX_RECENT_ACTIVE_WINDOW_MINUTES,
+  MIN_RECENT_ACTIVE_WINDOW_MINUTES,
+  useRecentActiveThreadsStore,
+} from "../../recentActiveThreadsStore";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -1001,6 +1007,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <RecentActiveWindowSettingRow />
       </SettingsSection>
 
       <SettingsSection id="confirmations" title={gt`Confirmations`}>
@@ -1925,6 +1932,77 @@ function ScopedProviderSessionIdleTimeoutRow() {
               updateSettings({ providerSessionIdleMinutes: minutes });
             }}
             aria-label={gt`Idle provider process timeout in minutes`}
+          />
+          <span className="text-xs text-muted-foreground">
+            <T>minutes</T>
+          </span>
+        </div>
+      }
+    />
+  );
+}
+
+const RECENT_ACTIVE_WINDOW_PRESETS = [15, 30, 60] as const;
+
+function RecentActiveWindowSettingRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const activeWindowMinutes = useRecentActiveThreadsStore((state) => state.activeWindowMinutes);
+  const setActiveWindowMinutes = useRecentActiveThreadsStore(
+    (state) => state.setActiveWindowMinutes,
+  );
+
+  return (
+    <SettingsRow
+      {...setting("recent-active-window")}
+      description={
+        <T>
+          Highlight threads with messages or agent runs within this window, and include them when
+          filtering the sidebar to active threads.
+        </T>
+      }
+      resetAction={
+        activeWindowMinutes !== DEFAULT_RECENT_ACTIVE_WINDOW_MINUTES ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset active thread window to default`}
+            onClick={() => setActiveWindowMinutes(DEFAULT_RECENT_ACTIVE_WINDOW_MINUTES)}
+          />
+        ) : null
+      }
+      control={
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            {RECENT_ACTIVE_WINDOW_PRESETS.map((preset) => (
+              <Button
+                key={preset}
+                type="button"
+                size="xs"
+                variant={activeWindowMinutes === preset ? "secondary" : "ghost"}
+                onClick={() => setActiveWindowMinutes(preset)}
+              >
+                {`${preset}m`}
+              </Button>
+            ))}
+          </div>
+          <DraftInput
+            size="sm"
+            type="number"
+            min={MIN_RECENT_ACTIVE_WINDOW_MINUTES}
+            max={MAX_RECENT_ACTIVE_WINDOW_MINUTES}
+            className="w-20"
+            value={String(activeWindowMinutes)}
+            onCommit={(next) => {
+              const minutes = Number(next.trim());
+              if (
+                !Number.isInteger(minutes) ||
+                minutes < MIN_RECENT_ACTIVE_WINDOW_MINUTES ||
+                minutes > MAX_RECENT_ACTIVE_WINDOW_MINUTES
+              ) {
+                return;
+              }
+              setActiveWindowMinutes(minutes);
+            }}
+            aria-label={gt`Active thread window in minutes`}
           />
           <span className="text-xs text-muted-foreground">
             <T>minutes</T>

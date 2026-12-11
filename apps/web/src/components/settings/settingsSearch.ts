@@ -520,6 +520,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "recent-active-window",
+    title: msg("Active thread window"),
+    to: "/settings/general",
+    searchTerms: [msg("recent active threads dot filter minutes sidebar")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

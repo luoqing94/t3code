@@ -82,6 +82,10 @@ import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import {
+  resolveThreadRecentActivityReason,
+  useRecentActiveThreadsStore,
+} from "../../recentActiveThreadsStore";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
@@ -202,6 +206,29 @@ function RelativeTimeLabel(props: { timestamp: string | null }) {
   return props.timestamp === null
     ? null
     : compactSidebarTimeLabel(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
+}
+
+function RecentActiveDot(props: {
+  readonly thread: SidebarThreadSummary;
+  readonly threadKey: string;
+}) {
+  const nowMinute = useNowMinute();
+  const activeWindowMinutes = useRecentActiveThreadsStore((state) => state.activeWindowMinutes);
+  const isManualActive = useRecentActiveThreadsStore((state) =>
+    state.manualActiveThreadKeys.includes(props.threadKey),
+  );
+  const reason = resolveThreadRecentActivityReason(
+    props.thread,
+    Date.parse(`${nowMinute}:00.000Z`),
+    { activeWindowMinutes, isManualActive },
+  );
+  if (reason === null) return null;
+  return (
+    <span
+      aria-hidden
+      className="me-1.5 inline-block size-1.5 shrink-0 rounded-full bg-success align-middle"
+    />
+  );
 }
 
 export function JumpHintBadge(props: { label: string }) {
@@ -1252,6 +1279,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      <RecentActiveDot thread={thread} threadKey={threadKey} />
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

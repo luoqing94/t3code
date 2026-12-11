@@ -69,6 +69,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 
 import {
+  ActivityIcon,
   CheckIcon,
   ChevronDownIcon,
   FolderIcon,
@@ -176,6 +177,7 @@ import {
   resolveActiveThreadRouteRef,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
+import { isThreadRecentActive, useRecentActiveThreadsStore } from "../recentActiveThreadsStore";
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
@@ -389,6 +391,13 @@ interface SidebarThreadPartitionInput {
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
+  readonly activeFilter: {
+    readonly enabled: boolean;
+    readonly activeWindowMinutes: number;
+    readonly manualActiveThreadKeys: ReadonlySet<string>;
+    readonly routeRowThreadKey: string | null;
+    readonly nowMs: number;
+  };
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -509,6 +518,13 @@ function useSidebarThreads(input: {
   const settledVisibleCount =
     settledTail.scopeKey === projectScopeKey ? settledTail.count : SETTLED_TAIL_INITIAL_COUNT;
 
+  const filterActiveOnly = useRecentActiveThreadsStore((state) => state.filterActiveOnly);
+  const activeWindowMinutes = useRecentActiveThreadsStore((state) => state.activeWindowMinutes);
+  const manualActiveThreadKeys = useRecentActiveThreadsStore(
+    (state) => state.manualActiveThreadKeys,
+  );
+  const manualActiveThreadKeySet = new Set(manualActiveThreadKeys);
+
   const partition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
@@ -519,6 +535,13 @@ function useSidebarThreads(input: {
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
+    activeFilter: {
+      enabled: filterActiveOnly,
+      activeWindowMinutes,
+      manualActiveThreadKeys: manualActiveThreadKeySet,
+      routeRowThreadKey,
+      nowMs: Date.parse(`${nowMinute}:00.000Z`),
+    },
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -531,8 +554,9 @@ function useSidebarThreads(input: {
   });
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
-  const settledCount =
-    settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
+  const settledCount = filterActiveOnly
+    ? settledThreads.length
+    : settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
@@ -671,7 +695,21 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
-  const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
+  const scopedVisible = filterSidebarV2VisibleThreads(
+    threads,
+    scopedProjectKeys,
+    delegatedUnderParent,
+  );
+  const visible = input.activeFilter.enabled
+    ? scopedVisible.filter((thread) => {
+        const key = threadShellKey(thread);
+        if (key === input.activeFilter.routeRowThreadKey) return true;
+        return isThreadRecentActive(thread, input.activeFilter.nowMs, {
+          activeWindowMinutes: input.activeFilter.activeWindowMinutes,
+          isManualActive: input.activeFilter.manualActiveThreadKeys.has(key),
+        });
+      })
+    : scopedVisible;
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -1037,6 +1075,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
+  const filterActiveOnly = useRecentActiveThreadsStore((state) => state.filterActiveOnly);
+  const activeWindowMinutes = useRecentActiveThreadsStore((state) => state.activeWindowMinutes);
+  const toggleFilterActiveOnly = useRecentActiveThreadsStore(
+    (state) => state.toggleFilterActiveOnly,
+  );
+  const setFilterActiveOnly = useRecentActiveThreadsStore((state) => state.setFilterActiveOnly);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
@@ -2830,6 +2874,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isSettled,
               autoSettleEnabled: thread.autoSettleDisabledAt == null,
               isSnoozed,
+              isManualActive: useRecentActiveThreadsStore
+                .getState()
+                .manualActiveThreadKeys.includes(threadKey),
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -2993,6 +3040,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             if (toast) toastManager.add(toast);
             return;
           }
+          case "mark-active":
+            useRecentActiveThreadsStore.getState().setManualActiveThread(threadKey, true);
+            return;
+          case "unmark-active":
+            useRecentActiveThreadsStore.getState().setManualActiveThread(threadKey, false);
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;
@@ -3221,6 +3274,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              activeFilterButton={
+                <SidebarHeaderIconButton
+                  label={
+                    filterActiveOnly
+                      ? gt`Showing active threads (${{ minutes: activeWindowMinutes }}m)`
+                      : gt`Show only active threads (${{ minutes: activeWindowMinutes }}m)`
+                  }
+                  aria-pressed={filterActiveOnly}
+                  variant={filterActiveOnly ? "outline" : "default"}
+                  onClick={toggleFilterActiveOnly}
+                >
+                  <ActivityIcon
+                    className={cn("size-4", filterActiveOnly && "text-success-foreground")}
+                  />
+                </SidebarHeaderIconButton>
+              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3572,7 +3641,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             workingThreads.length +
             snoozedThreads.length ===
             0 &&
-          (settledCount === 0 || scopedProjectGroups.length > 0) ? (
+          (settledCount === 0 || scopedProjectGroups.length > 0 || filterActiveOnly) ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {projects.length === 0 ? (
                 <>
@@ -3586,6 +3655,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
                     <T>Add project</T>
+                  </button>
+                </>
+              ) : filterActiveOnly ? (
+                <>
+                  <span>
+                    <T>No active threads</T>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFilterActiveOnly(false)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all threads</T>
                   </button>
                 </>
               ) : scopedProjectGroups.length > 0 ? (
