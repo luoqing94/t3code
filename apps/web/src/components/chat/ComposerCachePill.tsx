@@ -97,7 +97,10 @@ export function ComposerCachePill({ metrics }: { readonly metrics: ThreadCacheMe
         }
       >
         <DatabaseZapIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-75" />
-        <span>{gt`Cache ${{ percent: latestHitPercentage }}%`}</span>
+        <span className="hidden @[480px]/composer-footer:inline">
+          {gt`Cache ${{ percent: latestHitPercentage }}%`}
+        </span>
+        <span className="@[480px]/composer-footer:hidden">{`${latestHitPercentage}%`}</span>
       </PopoverTrigger>
       <PopoverPopup side="top" align="start" width="sm" padding="compact">
         <div className="flex flex-col gap-2.5 text-xs tabular-nums">

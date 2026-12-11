@@ -4333,7 +4333,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <div
                 data-chat-composer-footer="true"
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                  "@container/composer-footer flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
                   showMobilePendingAnswerActions &&
                     speechInput.state.phase === "idle" &&
@@ -4341,7 +4341,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {!dictationTakesFooter && (composerAttachButton || showContextAndCachePills) ? (
-                  <div className="me-2 flex shrink-0 items-center gap-1">
+                  <div className="me-1 flex shrink-0 items-center gap-0.5 @[480px]/composer-footer:me-2 @[480px]/composer-footer:gap-1">
                     {composerAttachButton}
                     {showContextAndCachePills ? (
                       <>

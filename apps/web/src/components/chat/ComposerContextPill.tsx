@@ -73,7 +73,10 @@ export function ComposerContextPill({ display }: { readonly display: ContextPill
         }
       >
         <GaugeIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-75" />
-        <span>{pillText}</span>
+        <span className="hidden @[480px]/composer-footer:inline">{pillText}</span>
+        <span className="@[480px]/composer-footer:hidden">
+          {roundedUsed !== null ? `${roundedUsed}%` : (usedLabel ?? maxLabel)}
+        </span>
       </PopoverTrigger>
       <PopoverPopup side="top" align="start" width="sm" padding="compact">
         <div className="flex flex-col gap-2.5 text-xs tabular-nums">
