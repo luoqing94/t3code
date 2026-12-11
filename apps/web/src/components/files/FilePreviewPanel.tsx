@@ -1788,15 +1788,7 @@ function FilePreviewPanelContent({
   const [goToLineState, setGoToLineState] = useState<{ path: string; focusId: number } | null>(
     null,
   );
-  const canGoToLine =
-    previewPath !== null &&
-    relativePath !== null &&
-    attachment === undefined &&
-    !isFolder &&
-    !isMedia &&
-    !isDocument &&
-    !isPdf &&
-    file.data !== null;
+  const canGoToLine = showsRawText && relativePath !== null && attachment === undefined;
   const goToLineOpen = canGoToLine && goToLineState !== null && goToLineState.path === relativePath;
   const fileEditorRef = useRef<FileEditor | null>(null);
   const focusEditorFromContent = () => {
@@ -1853,6 +1845,7 @@ function FilePreviewPanelContent({
     "filePreview.toggleRendered",
   );
   const toggleRendered = () => {
+    setGoToLineState(null);
     if (isMarkdown && splitMarkdownView) {
       setSplitMarkdownPreferred(false);
     }
@@ -1904,6 +1897,7 @@ function FilePreviewPanelContent({
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
+      setGoToLineState(null);
       runWithoutRecordingFilePreviewHistory(() => {
         useRightPanelStore
           .getState()
@@ -2193,7 +2187,7 @@ function FilePreviewPanelContent({
         >
           {goToLineOpen && relativePath !== null && file.data ? (
             <FileGoToLineBar
-              key={relativePath}
+              key={`go-to-line:${relativePath}`}
               totalLines={file.data.truncated ? null : countTextLines(file.data.contents)}
               focusRequestId={goToLineState.focusId}
               onJump={(line) => {
