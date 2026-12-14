@@ -49,7 +49,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { Columns2Icon, FolderTree, Globe2, WrapTextIcon } from "lucide-react";
-import * as Schema from "effect/Schema";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   lazy,
   Suspense,
@@ -73,6 +73,7 @@ import {
   runWithoutRecordingFilePreviewHistory,
   stepFilePreviewHistory,
 } from "~/filePreviewHistoryStore";
+import { selectFilePreviewThreadPrefs, useFilePreviewPrefsStore } from "~/filePreviewPrefsStore";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
@@ -84,7 +85,6 @@ import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
@@ -192,11 +192,6 @@ const MermaidFilePreview = lazy(() =>
   import("./MermaidFilePreview").then((module) => ({ default: module.MermaidFilePreview })),
 );
 
-const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
-const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
-const SPLIT_MARKDOWN_STORAGE_KEY = "t3code.splitMarkdown";
-const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
-const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
 type FilePostRender = <LAnnotation>(
   fileContainer: HTMLElement,
   instance: FileInstance<LAnnotation, undefined>,
@@ -1546,15 +1541,6 @@ function renderedToggleLabel(
   return rendered ? resolve(msg("Show HTML source")) : resolve(msg("Show rendered page"));
 }
 
-function initialExplorerOpen(): boolean {
-  try {
-    return getLocalStorageItem(FILE_EXPLORER_STORAGE_KEY, Schema.Boolean) ?? true;
-  } catch (error) {
-    console.error(error);
-    return true;
-  }
-}
-
 export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   const relativePath =
     props.attachment === undefined
@@ -1600,8 +1586,14 @@ function FilePreviewPanelContent({
   const m = useMessages();
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
-  const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
-  const wordWrap = wordWrapOverride ?? defaultWordWrap;
+  const threadKey = scopedThreadKey(threadRef);
+  const threadPrefs = useFilePreviewPrefsStore((state) =>
+    selectFilePreviewThreadPrefs(state.byThreadKey, threadKey),
+  );
+  const patchThreadPrefs = useFilePreviewPrefsStore((state) => state.patchThreadPrefs);
+  const wordWrap = threadPrefs.wordWrapOverride ?? defaultWordWrap;
+  const setWordWrapOverride = (next: boolean | null) =>
+    patchThreadPrefs(threadKey, { wordWrapOverride: next });
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
@@ -1664,33 +1656,25 @@ function FilePreviewPanelContent({
   });
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
-  const [explorerOpen, setExplorerOpen] = useState(initialExplorerOpen);
+  const explorerOpen = threadPrefs.explorerOpen;
   const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
     explorerOpen,
     attachmentOpen: attachment !== undefined,
   });
-  const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
-    RENDER_MARKDOWN_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const [splitMarkdownPreferred, setSplitMarkdownPreferred] = useLocalStorage(
-    SPLIT_MARKDOWN_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
-    RENDER_BROWSER_FILE_STORAGE_KEY,
-    true,
-    Schema.Boolean,
-  );
-  const [renderTablePreferred, setRenderTablePreferred] = useLocalStorage(
-    RENDER_TABLE_STORAGE_KEY,
-    true,
-    Schema.Boolean,
-  );
+  const renderMarkdownPreferred = threadPrefs.renderMarkdown;
+  const setRenderMarkdownPreferred = (next: boolean) =>
+    patchThreadPrefs(threadKey, { renderMarkdown: next });
+  const splitMarkdownPreferred = threadPrefs.splitMarkdown;
+  const setSplitMarkdownPreferred = (next: boolean) =>
+    patchThreadPrefs(threadKey, { splitMarkdown: next });
+  const renderBrowserFilePreferred = threadPrefs.renderBrowserFile;
+  const setRenderBrowserFilePreferred = (next: boolean) =>
+    patchThreadPrefs(threadKey, { renderBrowserFile: next });
+  const renderTablePreferred = threadPrefs.renderTable;
+  const setRenderTablePreferred = (next: boolean) =>
+    patchThreadPrefs(threadKey, { renderTable: next });
   // Reveal ids restart at one per file; pair with the path so dismissal cannot swallow another file's reveal.
   const [handledReveal, setHandledReveal] = useState<{ path: string; requestId: number } | null>(
     null,
@@ -1698,11 +1682,9 @@ function FilePreviewPanelContent({
   const breadcrumbRef = useRef<HTMLDivElement>(null);
   const isMarkdown = previewPath ? isMarkdownPreviewFile(previewPath) : false;
   const isMermaid = previewPath !== null && /\.(mmd|mermaid)$/i.test(previewPath);
-  const [renderMermaidPreferred, setRenderMermaidPreferred] = useLocalStorage(
-    "t3code.renderMermaid",
-    true,
-    Schema.Boolean,
-  );
+  const renderMermaidPreferred = threadPrefs.renderMermaid;
+  const setRenderMermaidPreferred = (next: boolean) =>
+    patchThreadPrefs(threadKey, { renderMermaid: next });
   const tableDelimiter =
     previewPath && attachment === undefined ? filePreviewDelimiter({ name: previewPath }) : null;
   const revealHandled =
@@ -1977,15 +1959,7 @@ function FilePreviewPanelContent({
   }, [breadcrumbPath, breadcrumbTrail]);
 
   const toggleExplorer = () => {
-    setExplorerOpen((current) => {
-      const next = !current;
-      try {
-        setLocalStorageItem(FILE_EXPLORER_STORAGE_KEY, next, Schema.Boolean);
-      } catch (error) {
-        console.error(error);
-      }
-      return next;
-    });
+    patchThreadPrefs(threadKey, { explorerOpen: !explorerOpen });
   };
 
   const handleOpenInBrowser = () => {

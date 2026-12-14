@@ -207,16 +207,20 @@ import type { WordPageSize, WordSpan } from "./office/word-protocol";
 import { PREVIEW_PAGE_ROWS } from "./largeTextProtocol";
 import { PreviewPositionKey } from "./previewPosition";
 import VirtualTablePreview from "./VirtualTablePreview";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useFilePreviewPrefsStore } from "~/filePreviewPrefsStore";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
+const threadKey = scopedThreadKey(threadRef);
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
-  const previous = keys.map((key) => localStorage.getItem(key));
-  localStorage.setItem(keys[0]!, "false");
-  localStorage.setItem(keys[1]!, "true");
+  useFilePreviewPrefsStore.getState().resetAll();
+  useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, {
+    explorerOpen: false,
+    renderMarkdown: true,
+  });
   state.file = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
@@ -230,11 +234,7 @@ function setup() {
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   return {
     [Symbol.dispose]() {
-      for (const [index, key] of keys.entries()) {
-        const value = previous[index];
-        if (value == null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-      }
+      useFilePreviewPrefsStore.getState().resetAll();
     },
   };
 }
@@ -351,7 +351,7 @@ describe("source file focus", () => {
 
   it("focuses the editor when a file row is clicked or activated with Enter", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);
@@ -479,6 +479,9 @@ describe("source file scroll", () => {
     const contents = Array.from({ length: 2000 }, (_, i) => `const line${i} = ${i};`).join("\n");
     state.file = { relativePath: "a.ts", contents, byteLength: contents.length, truncated: false };
     const otherThread = { environmentId, threadId: ThreadId.make("other-thread") };
+    useFilePreviewPrefsStore
+      .getState()
+      .patchThreadPrefs(scopedThreadKey(otherThread), { explorerOpen: false });
     const panel = (thread: typeof threadRef) => (
       <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
         {filePreview("a.ts", null, null, thread)}
@@ -523,6 +526,12 @@ describe("source file scroll", () => {
       state.file = { relativePath: path, contents, byteLength: contents.length, truncated: false };
       const first = { environmentId, threadId: ThreadId.make(`mounted-first:${path}`) };
       const second = { environmentId, threadId: ThreadId.make(`mounted-second:${path}`) };
+      useFilePreviewPrefsStore
+        .getState()
+        .patchThreadPrefs(scopedThreadKey(first), { explorerOpen: false });
+      useFilePreviewPrefsStore
+        .getState()
+        .patchThreadPrefs(scopedThreadKey(second), { explorerOpen: false });
       const panel = (thread: typeof threadRef) => (
         <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
           {filePreview(path, null, null, thread)}
@@ -685,7 +694,11 @@ describe("source file scroll", () => {
       expectedIncludedLine,
     }) => {
       using _settings = setup();
-      localStorage.setItem("t3code.renderMarkdown", "false");
+      const caseThread = { environmentId, threadId: ThreadId.make(label) };
+      useFilePreviewPrefsStore.getState().patchThreadPrefs(scopedThreadKey(caseThread), {
+        explorerOpen: false,
+        renderMarkdown: false,
+      });
       const style = document.createElement("style");
       style.textContent = appCss;
       document.head.append(style);
@@ -704,7 +717,7 @@ describe("source file scroll", () => {
       await using screen = await render(
         <div style={{ width: 560, height: 400, display: "flex", flexDirection: "column" }}>
           {/* Each case gets its own thread so it does not resume the previous case's scroll. */}
-          {filePreview("notes.md", null, null, { environmentId, threadId: ThreadId.make(label) })}
+          {filePreview("notes.md", null, null, caseThread)}
         </div>,
       );
 
@@ -1000,7 +1013,7 @@ describe("workspace browser preview refresh", () => {
   ])("$label", async ({ relativePath, workspaceMutationId, withFileRevision }) => {
     using _settings = setup();
     using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     const isPdf = relativePath.endsWith(".pdf");
     const mediaType = isPdf ? "application/pdf" : "text/html";
     const v1Url = `data:${mediaType},v1`;
@@ -1055,7 +1068,7 @@ describe("workspace large file preview refresh", () => {
     },
   ])("$label", async ({ workspaceMutationId, withFileRevision, assetPath }) => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     state.file = {
       relativePath: "large.md",
       contents: "Initial preview.\n",
@@ -1142,7 +1155,7 @@ describe("workspace image previews", () => {
 describe("workspace image preview refresh", () => {
   it("reloads an open image when workspace files refresh", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     state.file = null;
     const seenRevisions: Array<string | null | undefined> = [];
     state.assetUrlForRevision = (revision) => {
@@ -1551,7 +1564,7 @@ describe("rendered Markdown relative images", () => {
 describe("rendered Markdown image refresh", () => {
   it("re-mints embedded workspace images when workspace files refresh", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     const seenRevisions: Array<string | null | undefined> = [];
     state.assetUrlForRevision = (revision) => {
       seenRevisions.push(revision);
@@ -1577,7 +1590,7 @@ describe("rendered Markdown image refresh", () => {
 describe("large rendered Markdown image refresh", () => {
   it("re-mints embedded workspace images when workspace files refresh", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    useFilePreviewPrefsStore.getState().patchThreadPrefs(threadKey, { explorerOpen: true });
     const imageRevisions: Array<string | null | undefined> = [];
     state.assetUrlForRevision = (revision) => {
       if (!JSON.stringify(state.assetResources.at(-1)).includes("diagram.png")) {
@@ -2391,6 +2404,9 @@ it.each([
 it("shows a floating Add to chat button on multi-line code selection and adds the full range", async () => {
   using _settings = setup();
   const target = { environmentId, threadId: ThreadId.make("selection-add-to-chat") };
+  useFilePreviewPrefsStore
+    .getState()
+    .patchThreadPrefs(scopedThreadKey(target), { explorerOpen: false });
   useComposerDraftStore.getState().clearComposerContent(target);
   const lines = [
     "export const line1 = 1;",
