@@ -356,6 +356,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "appearance",
   },
   {
+    id: "code-syntax-theme",
+    title: msg("Code syntax theme"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "code syntax highlight colors cursor github one dark tokyo night catppuccin diff markdown",
+      ),
+    ],
+    targetId: "appearance-code-syntax",
+  },
+  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),

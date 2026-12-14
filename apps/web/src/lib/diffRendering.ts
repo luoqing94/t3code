@@ -11,6 +11,7 @@ import type { ThemeSyntax } from "@t3tools/shared/themePalettes";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
+import { getEffectiveCodeSyntax } from "../codeSyntaxThemeStore";
 import { m, type MessageResolver } from "../i18n/messages";
 import {
   getAppliedThemeSyntax,
@@ -28,40 +29,89 @@ export const DIFF_THEME_NAMES = {
 export type DiffThemeName = string;
 
 const syntaxThemeNames = new WeakMap<ThemeSyntax, string>();
+const mergeBaseSyntaxThemeNames = new WeakMap<ThemeSyntax, string>();
+const mergedAppliedSyntaxCache = new WeakMap<ThemeSyntax, WeakMap<ThemeSyntax, ThemeSyntax>>();
 const registeredSyntaxThemes = new Set<string>();
 const loadingSyntaxThemes = new Set<string>();
 
 // Highlights caches a palette by name, and a re-imported theme keeps its id, so the name follows
 // the colors.
-function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax): string {
-  const known = syntaxThemeNames.get(syntax);
+function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax, mergeBase: boolean): string {
+  const cache = mergeBase ? mergeBaseSyntaxThemeNames : syntaxThemeNames;
+  const known = cache.get(syntax);
   if (known) return known;
-  const name = `t3-syntax-${theme}-${fnv1a32(JSON.stringify(syntax)).toString(36)}`;
-  syntaxThemeNames.set(syntax, name);
+  const prefix = mergeBase ? `t3-syntax-merge-base-${theme}` : `t3-syntax-${theme}`;
+  const name = `${prefix}-${fnv1a32(JSON.stringify(syntax)).toString(36)}`;
+  cache.set(syntax, name);
   return name;
+}
+
+function mergeAppliedSyntax(applied: ThemeSyntax, overrides: ThemeSyntax): ThemeSyntax {
+  let inner = mergedAppliedSyntaxCache.get(applied);
+  const cached = inner?.get(overrides);
+  if (cached) return cached;
+  const merged: Record<string, ThemeSyntax[string]> = { ...applied };
+  for (const [token, style] of Object.entries(overrides)) {
+    merged[token] = { ...merged[token], ...style };
+  }
+  if (!inner) {
+    inner = new WeakMap();
+    mergedAppliedSyntaxCache.set(applied, inner);
+  }
+  inner.set(overrides, merged);
+  return merged;
 }
 
 // Imported syntax colors become a Highlights palette once it resolves; until then code keeps Pierre.
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  const syntax = getAppliedThemeSyntax(theme);
+  const effective = getEffectiveCodeSyntax(theme);
+  const applied = getAppliedThemeSyntax(theme);
+
+  let syntax: ThemeSyntax | undefined;
+  let mergeBase = false;
+  if (effective?.mode === "replace") {
+    syntax = effective.syntax;
+  } else if (effective?.mode === "merge") {
+    if (applied) {
+      syntax = mergeAppliedSyntax(applied, effective.syntax);
+    } else {
+      syntax = effective.syntax;
+      mergeBase = true;
+    }
+  } else {
+    syntax = applied;
+  }
+
   if (!syntax) return DIFF_THEME_NAMES[theme];
-  const name = syntaxThemeName(theme, syntax);
+  const name = syntaxThemeName(theme, syntax, mergeBase);
   if (hasResolvedThemes([name], "highlights")) return name;
   if (!registeredSyntaxThemes.has(name)) {
     registeredSyntaxThemes.add(name);
+    const resolvedSyntax = syntax;
     registerCustomTheme(
       name,
       async () => {
         const base = await getResolvedOrResolveTheme(DIFF_THEME_NAMES[theme], "highlights");
         if (!base.zed) throw new Error(`${DIFF_THEME_NAMES[theme]} has no Highlights palette`);
-        const foreground = syntax.foreground?.color;
+        const foreground = resolvedSyntax.foreground?.color;
+        let finalSyntax: NonNullable<typeof base.zed.style.syntax>;
+        if (mergeBase) {
+          finalSyntax = { ...base.zed.style.syntax };
+          for (const [token, style] of Object.entries(resolvedSyntax)) {
+            const existing = finalSyntax[token];
+            finalSyntax[token] =
+              typeof existing === "object" && existing !== null ? { ...existing, ...style } : style;
+          }
+        } else {
+          finalSyntax = resolvedSyntax;
+        }
         return {
           ...base.zed,
           name,
           style: {
             ...base.zed.style,
             ...(foreground ? { "editor.foreground": foreground } : {}),
-            syntax,
+            syntax: finalSyntax,
           },
         };
       },

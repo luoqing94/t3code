@@ -35,6 +35,7 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
+import { CodeSyntaxThemeSection } from "./CodeSyntaxThemeSection";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
@@ -173,6 +174,10 @@ export function AppearanceSettingsPanel() {
             onImportOpenChange={setIsImportThemeOpen}
           />
         </div>
+      </SettingsSection>
+
+      <SettingsSection id="appearance-code-syntax" title={gt`Code syntax`}>
+        <CodeSyntaxThemeSection />
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
