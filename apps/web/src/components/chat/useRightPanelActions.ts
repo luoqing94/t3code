@@ -147,6 +147,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     onDiffPanelOpen?.();
   };
   const addDiffSurfaceStable = useStableCallback(addDiffSurface);
+  const addGitSurface = () => {
+    if (!activeThreadRef || !diffAvailable) return;
+    useRightPanelStore.getState().open(activeThreadRef, "git");
+  };
+  const addGitSurfaceStable = useStableCallback(addGitSurface);
   const openChangesFromThreadPanel = () => {
     addDiffSurface();
   };
@@ -345,6 +350,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
+    addGitSurfaceStable,
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,

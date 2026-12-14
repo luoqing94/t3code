@@ -241,6 +241,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as SourceControlPanelService from "./git/SourceControlPanelService.ts";
 import { assertCheckoutIdle } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
@@ -3463,6 +3464,30 @@ export const layerWsRpc = (
               onSuccess: (result) =>
                 refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }), Effect.as(result)),
             }),
+          ),
+        [WS_METHODS.scmStatus]: (input) => SourceControlPanelService.getStatus(input),
+        [WS_METHODS.scmFileDiff]: (input) => SourceControlPanelService.getFileDiff(input),
+        [WS_METHODS.scmStage]: (input) =>
+          SourceControlPanelService.stageFiles(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
+          ),
+        [WS_METHODS.scmUnstage]: (input) =>
+          SourceControlPanelService.unstageFiles(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
+          ),
+        [WS_METHODS.scmDiscard]: (input) =>
+          SourceControlPanelService.discardFiles(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
+          ),
+        [WS_METHODS.scmApplyLineSelection]: (input) =>
+          SourceControlPanelService.applyLineSelection(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
+          ),
+        [WS_METHODS.scmGenerateCommitMessage]: (input) =>
+          SourceControlPanelService.generateStagedCommitMessage(input),
+        [WS_METHODS.scmCommitStaged]: (input) =>
+          SourceControlPanelService.commitStaged(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
           ),
         [WS_METHODS.gitRunStackedAction]: (input) =>
           Stream.callback<

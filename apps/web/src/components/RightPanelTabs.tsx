@@ -53,6 +53,7 @@ import {
   ChevronRight,
   FileDiff,
   Files,
+  GitBranch,
   Globe2,
   MessagesSquare,
   Plus,
@@ -172,6 +173,7 @@ export interface RightPanelTabsProps {
   onAddBrowserInProfile: (profileId: string) => void;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddGit?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -181,6 +183,7 @@ export interface RightPanelTabsProps {
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  gitAvailable?: boolean | undefined;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
@@ -356,6 +359,7 @@ function RightPanelEmptyState(props: {
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddGit?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -365,6 +369,7 @@ function RightPanelEmptyState(props: {
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  gitAvailable?: boolean | undefined;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
@@ -409,6 +414,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
       onClick: props.onAddDiff,
     },
+    ...(props.onAddGit
+      ? [
+          {
+            label: msg("Git"),
+            icon: GitBranch,
+            shortcut: "G",
+            available: props.gitAvailable ?? props.diffAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+            onClick: props.onAddGit,
+          },
+        ]
+      : []),
     {
       label: msg("Pull request"),
       icon: PullRequestGlyph.pullRequest,
@@ -622,6 +639,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "git":
+      return resolve(msg("Git"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -714,6 +733,8 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "git":
+      return <GitBranch className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":
@@ -1312,6 +1333,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
       onClick: props.onAddDiff,
     },
+    ...(props.onAddGit
+      ? [
+          {
+            label: msg("Git"),
+            icon: GitBranch,
+            shortcut: "G",
+            available: props.gitAvailable ?? props.diffAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+            onClick: props.onAddGit,
+          },
+        ]
+      : []),
     {
       label: msg("Pull request"),
       icon: PullRequestGlyph.pullRequest,
@@ -1847,6 +1880,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             browserProfiles={browserProfiles}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
+            onAddGit={props.onAddGit}
             onAddFiles={props.onAddFiles}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
@@ -1855,6 +1889,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
+            gitAvailable={props.gitAvailable}
             filesAvailable={props.filesAvailable}
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}

@@ -23,6 +23,7 @@ import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
+  "git",
   "files",
   "file",
   "preview",
@@ -59,6 +60,7 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  | { id: "git"; kind: "git" }
   | {
       id: "files";
       kind: "files";
@@ -328,6 +330,8 @@ const singletonSurface = (
   switch (kind) {
     case "diff":
       return { id: "diff", kind };
+    case "git":
+      return { id: "git", kind };
     case "files":
       return { id: "files", kind };
     case "pull-requests":
@@ -851,6 +855,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               (state.userActionRevisionByThreadKey[threadKey] ?? 0) ===
                 expectedUserActionRevision &&
               activePanel !== "diff" &&
+              activePanel !== "git" &&
               !pullRequestActive;
             // Record the offer even when refused, so a revisit does not retry this turn.
             return automaticUpdate(state, threadKey, (thread) => ({

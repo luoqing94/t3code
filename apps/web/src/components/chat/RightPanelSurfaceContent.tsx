@@ -33,6 +33,7 @@ const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
 const DiffPanel = lazy(() => import("../DiffPanel"));
+const SourceControlPanel = lazy(() => import("../sourceControl/SourceControlPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
@@ -122,6 +123,19 @@ export function RightPanelSurfaceContent(props: {
             composerDraftTarget={props.composerDraftTarget}
             workspaceMutationId={props.workspaceRevision}
             visible={visible}
+          />
+        </Suspense>
+      );
+    case "git":
+      return (
+        <Suspense fallback={null}>
+          <SourceControlPanel
+            key={scopedThreadKey(threadRef)}
+            threadRef={threadRef}
+            environmentId={props.environmentId}
+            projectId={props.files.projectId}
+            visible={visible}
+            onOpenFile={props.files.onOpenFile}
           />
         </Suspense>
       );

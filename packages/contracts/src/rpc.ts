@@ -500,6 +500,21 @@ import {
   SourceControlSignInPrompt,
   SourceControlSignInResult,
 } from "./sourceControl.ts";
+import {
+  ScmApplyLineSelectionInput,
+  ScmCommitStagedInput,
+  ScmCommitStagedResult,
+  ScmDiscardInput,
+  ScmFileDiffInput,
+  ScmFileDiffResult,
+  ScmGenerateCommitMessageInput,
+  ScmGenerateCommitMessageResult,
+  ScmPanelError,
+  ScmStageInput,
+  ScmStatusInput,
+  ScmStatusResult,
+  ScmUnstageInput,
+} from "./sourceControlPanel.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -569,6 +584,15 @@ export const WS_METHODS = {
   gitRunStackedAction: "git.runStackedAction",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
+
+  scmStatus: "scm.status",
+  scmFileDiff: "scm.fileDiff",
+  scmStage: "scm.stage",
+  scmUnstage: "scm.unstage",
+  scmDiscard: "scm.discard",
+  scmApplyLineSelection: "scm.applyLineSelection",
+  scmGenerateCommitMessage: "scm.generateCommitMessage",
+  scmCommitStaged: "scm.commitStaged",
 
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
@@ -2005,6 +2029,54 @@ const WsGitPreparePullRequestThreadRpc = Rpc.make(WS_METHODS.gitPreparePullReque
   error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
 });
 
+const WsScmStatusRpc = Rpc.make(WS_METHODS.scmStatus, {
+  payload: ScmStatusInput,
+  success: ScmStatusResult,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmFileDiffRpc = Rpc.make(WS_METHODS.scmFileDiff, {
+  payload: ScmFileDiffInput,
+  success: ScmFileDiffResult,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmStageRpc = Rpc.make(WS_METHODS.scmStage, {
+  payload: ScmStageInput,
+  success: Schema.Void,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmUnstageRpc = Rpc.make(WS_METHODS.scmUnstage, {
+  payload: ScmUnstageInput,
+  success: Schema.Void,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmDiscardRpc = Rpc.make(WS_METHODS.scmDiscard, {
+  payload: ScmDiscardInput,
+  success: Schema.Void,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmApplyLineSelectionRpc = Rpc.make(WS_METHODS.scmApplyLineSelection, {
+  payload: ScmApplyLineSelectionInput,
+  success: Schema.Void,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmGenerateCommitMessageRpc = Rpc.make(WS_METHODS.scmGenerateCommitMessage, {
+  payload: ScmGenerateCommitMessageInput,
+  success: ScmGenerateCommitMessageResult,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
+const WsScmCommitStagedRpc = Rpc.make(WS_METHODS.scmCommitStaged, {
+  payload: ScmCommitStagedInput,
+  success: ScmCommitStagedResult,
+  error: Schema.Union([ScmPanelError, EnvironmentAuthorizationError]),
+});
+
 const WsVcsListRefsRpc = Rpc.make(WS_METHODS.vcsListRefs, {
   payload: VcsListRefsInput,
   success: VcsListRefsResult,
@@ -2806,6 +2878,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
+  WsScmStatusRpc,
+  WsScmFileDiffRpc,
+  WsScmStageRpc,
+  WsScmUnstageRpc,
+  WsScmDiscardRpc,
+  WsScmApplyLineSelectionRpc,
+  WsScmGenerateCommitMessageRpc,
+  WsScmCommitStagedRpc,
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
