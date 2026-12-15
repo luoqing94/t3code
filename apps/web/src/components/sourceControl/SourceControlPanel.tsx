@@ -30,6 +30,34 @@ import { SourceControlDiffView } from "./SourceControlDiffView";
 import { type CommitErrorState, SourceControlSidebar } from "./SourceControlSidebar";
 
 const DIFF_VIEW_MODE_STORAGE_KEY = "t3code.scmPanel.diffViewMode";
+const DIFF_CACHE_MAX_ENTRIES = 50;
+
+function readLruCache(
+  cache: Map<string, ScmFileDiffResult>,
+  key: string,
+): ScmFileDiffResult | undefined {
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry;
+}
+
+function writeLruCache(
+  cache: Map<string, ScmFileDiffResult>,
+  key: string,
+  value: ScmFileDiffResult,
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, value);
+  while (cache.size > DIFF_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 function readInitialViewMode(): "split" | "unified" {
   try {
@@ -160,7 +188,7 @@ export default function SourceControlPanel(props: SourceControlPanelProps) {
 
   return (
     <SourceControlPanelContent
-      key={cwd}
+      key={`${props.environmentId}:${cwd}`}
       cwd={cwd}
       environmentId={props.environmentId}
       threadId={thread?.id}
@@ -240,6 +268,8 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
 
   const diffRequestIdRef = useRef(0);
   const statusRequestIdRef = useRef(0);
+  const diffCacheRef = useRef(new Map<string, ScmFileDiffResult>());
+  const latestHasHeadRef = useRef<boolean | undefined>(undefined);
   const latestSelectionRef = useRef<{
     readonly file: ScmFileEntry;
     readonly scope: ScmDiffScope;
@@ -266,10 +296,28 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
     writeCommitDraft(cwd, value);
   };
 
-  const loadDiffFor = async (file: ScmFileEntry, scope: ScmDiffScope) => {
+  const loadDiffFor = async (
+    file: ScmFileEntry,
+    scope: ScmDiffScope,
+    options?: { readonly force?: boolean; readonly hasHead?: boolean },
+  ) => {
+    const cacheKey = `${scope}:${file.path}:${file.oldPath ?? ""}`;
+    const cached = options?.force ? undefined : readLruCache(diffCacheRef.current, cacheKey);
     const requestId = ++diffRequestIdRef.current;
-    setDiffLoading(true);
-    setDiffError(null);
+
+    if (cached) {
+      // Stale-while-revalidate: render cached diff immediately with 0ms latency,
+      // then silently revalidate in the background so edits are never stale.
+      setDiff(cached);
+      setDiffError(null);
+      setDiffLoading(false);
+    } else {
+      setDiffLoading(true);
+      setDiffError(null);
+    }
+
+    const effectiveHasHead = options?.hasHead ?? latestHasHeadRef.current;
+
     try {
       const result = unwrapCommandResult(
         await runFileDiff({
@@ -279,17 +327,25 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
             path: file.path,
             scope,
             ...(file.oldPath ? { oldPath: file.oldPath } : {}),
+            isUntracked: file.status === "untracked",
+            ...(effectiveHasHead !== undefined ? { hasHead: effectiveHasHead } : {}),
           },
         }),
       );
       if (diffRequestIdRef.current !== requestId) return;
-      setDiff(result);
+      writeLruCache(diffCacheRef.current, cacheKey, result);
+      if (!cached || result.patchHash !== cached.patchHash) {
+        setDiff(result);
+      }
     } catch (err) {
       if (diffRequestIdRef.current !== requestId) return;
-      setDiff(null);
-      setDiffError(extractScmError(err, gt`Failed to load diff.`).message);
+      // Preserve already-rendered cached diff on background revalidation error.
+      if (!cached) {
+        setDiff(null);
+        setDiffError(extractScmError(err, gt`Failed to load diff.`).message);
+      }
     } finally {
-      if (diffRequestIdRef.current === requestId) {
+      if (diffRequestIdRef.current === requestId && !cached) {
         setDiffLoading(false);
       }
     }
@@ -307,11 +363,16 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
         }),
       );
       if (statusRequestIdRef.current !== requestId) return;
+      diffCacheRef.current.clear();
+      latestHasHeadRef.current = nextStatus.hasHead;
       setStatus(nextStatus);
       const nextSel = reconcileSelection(nextStatus, latestSelectionRef.current);
       updateSelectedFile(nextSel);
       if (nextSel) {
-        await loadDiffFor(nextSel.file, nextSel.scope);
+        await loadDiffFor(nextSel.file, nextSel.scope, {
+          force: true,
+          hasHead: nextStatus.hasHead,
+        });
       } else {
         setDiff(null);
         setDiffError(null);
@@ -541,8 +602,6 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
     }
   };
 
-  const diffViewKey = selectedFile ? `${selectedFile.scope}:${selectedFile.file.path}` : "empty";
-
   if (statusLoading && status === null) {
     return (
       <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
@@ -575,9 +634,8 @@ function SourceControlPanelContent(props: SourceControlPanelContentProps) {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 overflow-hidden bg-background">
-      {/* Left: Diff viewer */}
+      {/* Left: Diff viewer (kept mounted across file switches to avoid WebComponent/WorkerPool remount jank) */}
       <SourceControlDiffView
-        key={diffViewKey}
         file={selectedFile?.file ?? null}
         scope={selectedFile?.scope ?? "unstaged"}
         diff={diff}

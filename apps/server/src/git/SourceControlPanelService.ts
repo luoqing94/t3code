@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import {
   ScmPanelError,
@@ -159,20 +160,127 @@ function assertSafeRepoRelativePath(
   return Effect.succeed(normalized);
 }
 
-function resolveRepoRoot(cwd: string): Effect.Effect<string | null, ScmPanelError> {
-  return runGit(cwd, ["rev-parse", "--show-toplevel"]).pipe(
-    Effect.map((result) => {
-      if (result.code !== 0) return null;
-      const root = result.stdout.trim();
-      return root.length > 0 ? root : null;
-    }),
-  );
+interface CachedRepoInfo {
+  readonly repoRoot: string;
+  readonly gitDir: string;
+  readonly expiresAt: number;
 }
 
-function requireRepoRoot(cwd: string): Effect.Effect<string, ScmPanelError> {
-  return resolveRepoRoot(cwd).pipe(
+interface CachedUnstagedDiff {
+  readonly fingerprint: string;
+  readonly result: ScmFileDiffResult;
+}
+
+const REPO_INFO_CACHE_TTL_MS = 30_000;
+const REPO_INFO_CACHE_MAX_ENTRIES = 128;
+const UNSTAGED_DIFF_CACHE_MAX_ENTRIES = 100;
+
+const repoInfoCache = new Map<string, CachedRepoInfo>();
+const unstagedDiffCache = new Map<string, CachedUnstagedDiff>();
+
+function invalidateRepoDiffCache(repoRoot: string): void {
+  const prefix = `${repoRoot}::`;
+  for (const key of unstagedDiffCache.keys()) {
+    if (key.startsWith(prefix)) {
+      unstagedDiffCache.delete(key);
+    }
+  }
+}
+
+function getUnstagedCacheEntry(key: string): CachedUnstagedDiff | undefined {
+  const entry = unstagedDiffCache.get(key);
+  if (!entry) return undefined;
+  // Refresh LRU order
+  unstagedDiffCache.delete(key);
+  unstagedDiffCache.set(key, entry);
+  return entry;
+}
+
+function setUnstagedCacheEntry(key: string, entry: CachedUnstagedDiff): void {
+  if (unstagedDiffCache.has(key)) {
+    unstagedDiffCache.delete(key);
+  }
+  unstagedDiffCache.set(key, entry);
+  while (unstagedDiffCache.size > UNSTAGED_DIFF_CACHE_MAX_ENTRIES) {
+    const oldestKey = unstagedDiffCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    unstagedDiffCache.delete(oldestKey);
+  }
+}
+
+async function computeUnstagedFingerprint(
+  repoRoot: string,
+  gitDir: string,
+  relPath: string,
+): Promise<string> {
+  const absPath = NodePath.join(repoRoot, relPath);
+  const indexPath = NodePath.join(gitDir, "index");
+  const [filePart, indexPart] = await Promise.all([
+    NodeFSP.lstat(absPath).then(
+      (s) => `${s.isFile() ? "f" : s.isSymbolicLink() ? "l" : "o"}:${s.mtimeMs}:${s.size}`,
+      () => "missing",
+    ),
+    NodeFSP.stat(indexPath).then(
+      (s) => `${s.mtimeMs}:${s.size}`,
+      () => "missing",
+    ),
+  ]);
+  return `${filePart}|${indexPart}`;
+}
+
+const resolveRepoInfo = Effect.fn("SourceControlPanelService.resolveRepoInfo")(function* (
+  cwd: string,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const cached = repoInfoCache.get(cwd);
+  if (cached && cached.expiresAt > now) {
+    return { repoRoot: cached.repoRoot, gitDir: cached.gitDir };
+  }
+  const result = yield* runGit(cwd, ["rev-parse", "--show-toplevel", "--git-dir"]);
+  if (result.code !== 0) {
+    repoInfoCache.delete(cwd);
+    return null;
+  }
+  const lines = result.stdout
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length < 2) {
+    repoInfoCache.delete(cwd);
+    return null;
+  }
+  const repoRoot = lines[0]!;
+  const rawGitDir = lines[1]!;
+  // Resolve relative git-dir (e.g. ".git") against cwd so it works in normal repos, subdirs, and worktrees.
+  const gitDir = NodePath.resolve(cwd, rawGitDir);
+  const updatedNow = yield* Clock.currentTimeMillis;
+  if (repoInfoCache.has(cwd)) {
+    repoInfoCache.delete(cwd);
+  }
+  repoInfoCache.set(cwd, {
+    repoRoot,
+    gitDir,
+    expiresAt: updatedNow + REPO_INFO_CACHE_TTL_MS,
+  });
+  while (repoInfoCache.size > REPO_INFO_CACHE_MAX_ENTRIES) {
+    const oldest = repoInfoCache.keys().next().value;
+    if (oldest === undefined) break;
+    repoInfoCache.delete(oldest);
+  }
+  return { repoRoot, gitDir };
+});
+
+function resolveRepoRoot(cwd: string): Effect.Effect<string | null, ScmPanelError> {
+  return resolveRepoInfo(cwd).pipe(Effect.map((info) => info?.repoRoot ?? null));
+}
+
+function requireRepoInfo(
+  cwd: string,
+): Effect.Effect<{ readonly repoRoot: string; readonly gitDir: string }, ScmPanelError> {
+  return resolveRepoInfo(cwd).pipe(
     Effect.filterOrFail(
-      (root): root is string => root !== null,
+      (info): info is { readonly repoRoot: string; readonly gitDir: string } => info !== null,
       () =>
         new ScmPanelError({
           code: "not_a_repo",
@@ -180,6 +288,10 @@ function requireRepoRoot(cwd: string): Effect.Effect<string, ScmPanelError> {
         }),
     ),
   );
+}
+
+function requireRepoRoot(cwd: string): Effect.Effect<string, ScmPanelError> {
+  return requireRepoInfo(cwd).pipe(Effect.map((info) => info.repoRoot));
 }
 
 function checkHasHead(repoRoot: string): Effect.Effect<boolean, ScmPanelError> {
@@ -324,7 +436,21 @@ function buildUntrackedFileDiff(
   return Effect.tryPromise({
     try: async (): Promise<ScmFileDiffResult> => {
       const absPath = NodePath.join(repoRoot, relPath);
-      const stat = await NodeFSP.stat(absPath);
+      let stat: Awaited<ReturnType<typeof NodeFSP.lstat>>;
+      try {
+        stat = await NodeFSP.lstat(absPath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+          return {
+            patch: "",
+            patchHash: hashPatch(""),
+            isBinary: false,
+            isTooLarge: false,
+            isUntracked: true,
+          };
+        }
+        throw err;
+      }
       if (!stat.isFile()) {
         return {
           patch: "",
@@ -448,53 +574,90 @@ export const getStatus = Effect.fn("SourceControlPanelService.getStatus")(functi
 export const getFileDiff = Effect.fn("SourceControlPanelService.getFileDiff")(function* (
   input: ScmFileDiffInput,
 ) {
-  const repoRoot = yield* requireRepoRoot(input.cwd);
+  const { repoRoot, gitDir } = yield* requireRepoInfo(input.cwd);
   const safePath = yield* assertSafeRepoRelativePath(repoRoot, input.path);
   const safeOldPath = input.oldPath
     ? yield* assertSafeRepoRelativePath(repoRoot, input.oldPath)
     : undefined;
 
   if (input.scope === "unstaged") {
-    // Check if the file is untracked.
-    const statusCheck = yield* runGit(repoRoot, [
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "-uall",
-      "--",
-      safePath,
-    ]);
-    if (statusCheck.code === 0) {
-      const parsed = parsePorcelainV1ZStatus(statusCheck.stdout);
-      const isUntracked = parsed.unstaged.some(
-        (entry) => entry.path === safePath && entry.status === "untracked",
-      );
-      if (isUntracked) {
-        return yield* buildUntrackedFileDiff(repoRoot, safePath);
-      }
+    let isUntracked: boolean;
+    if (input.isUntracked !== undefined) {
+      isUntracked = input.isUntracked;
+    } else {
+      // Fallback index lookup when caller did not provide isUntracked.
+      const trackedCheck = yield* runGit(repoRoot, ["ls-files", "--error-unmatch", "--", safePath]);
+      isUntracked = trackedCheck.code !== 0;
     }
+
+    const cacheKey = `${repoRoot}::unstaged::${isUntracked ? "u" : "t"}::${safePath}`;
+    const fingerprint = yield* Effect.promise(() =>
+      computeUnstagedFingerprint(repoRoot, gitDir, safePath),
+    );
+    const cached = getUnstagedCacheEntry(cacheKey);
+    if (cached && cached.fingerprint === fingerprint) {
+      return cached.result;
+    }
+
+    if (isUntracked) {
+      const untrackedResult = yield* buildUntrackedFileDiff(repoRoot, safePath);
+      setUnstagedCacheEntry(cacheKey, { fingerprint, result: untrackedResult });
+      return untrackedResult;
+    }
+
+    const diffResult = yield* runGit(repoRoot, ["diff", "--no-ext-diff", "--", safePath]);
+    if (diffResult.code !== 0) {
+      return yield* mapGitFailure(diffResult, "git_failed", "Failed to read file diff.");
+    }
+
+    const rawPatch = diffResult.stdout;
+    const computed: ScmFileDiffResult =
+      Buffer.byteLength(rawPatch, "utf8") > MAX_DIFF_BYTES
+        ? {
+            patch: "",
+            patchHash: hashPatch(""),
+            isBinary: false,
+            isTooLarge: true,
+            isUntracked: false,
+          }
+        : isBinaryDiffOutput(rawPatch)
+          ? {
+              patch: "",
+              patchHash: hashPatch(""),
+              isBinary: true,
+              isTooLarge: false,
+              isUntracked: false,
+            }
+          : {
+              patch: rawPatch,
+              patchHash: hashPatch(rawPatch),
+              isBinary: false,
+              isTooLarge: false,
+              isUntracked: false,
+            };
+
+    setUnstagedCacheEntry(cacheKey, { fingerprint, result: computed });
+    return computed;
   }
 
-  const hasHead = yield* checkHasHead(repoRoot);
-  const diffArgs =
-    input.scope === "staged"
-      ? hasHead
-        ? [
-            "diff",
-            "--cached",
-            "--no-ext-diff",
-            "--",
-            ...(safeOldPath ? [safeOldPath, safePath] : [safePath]),
-          ]
-        : [
-            "diff",
-            "--cached",
-            EMPTY_TREE_HASH,
-            "--no-ext-diff",
-            "--",
-            ...(safeOldPath ? [safeOldPath, safePath] : [safePath]),
-          ]
-      : ["diff", "--no-ext-diff", "--", safePath];
+  // Staged diff depends on HEAD vs index; skip stat cache so HEAD changes (amend/reset/checkout) never serve stale data.
+  const hasHead = input.hasHead ?? (yield* checkHasHead(repoRoot));
+  const diffArgs = hasHead
+    ? [
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--",
+        ...(safeOldPath ? [safeOldPath, safePath] : [safePath]),
+      ]
+    : [
+        "diff",
+        "--cached",
+        EMPTY_TREE_HASH,
+        "--no-ext-diff",
+        "--",
+        ...(safeOldPath ? [safeOldPath, safePath] : [safePath]),
+      ];
 
   const diffResult = yield* runGit(repoRoot, diffArgs);
   if (diffResult.code !== 0) {
@@ -535,68 +698,74 @@ export const stageFiles = Effect.fn("SourceControlPanelService.stageFiles")(func
   input: ScmStageInput,
 ) {
   const repoRoot = yield* requireRepoRoot(input.cwd);
-  if (input.all) {
-    const res = yield* runGit(repoRoot, ["add", "-A"]);
-    if (res.code !== 0)
-      return yield* mapGitFailure(res, "git_failed", "Failed to stage all changes.");
-    return;
-  }
-  const paths = input.paths ?? [];
-  if (paths.length === 0) return;
-  const safePaths = yield* Effect.forEach(paths, (p) => assertSafeRepoRelativePath(repoRoot, p));
-  const res = yield* runGit(repoRoot, ["add", "--", ...safePaths]);
-  if (res.code !== 0) return yield* mapGitFailure(res, "git_failed", "Failed to stage files.");
+  yield* Effect.gen(function* () {
+    if (input.all) {
+      const res = yield* runGit(repoRoot, ["add", "-A"]);
+      if (res.code !== 0)
+        return yield* mapGitFailure(res, "git_failed", "Failed to stage all changes.");
+      return;
+    }
+    const paths = input.paths ?? [];
+    if (paths.length === 0) return;
+    const safePaths = yield* Effect.forEach(paths, (p) => assertSafeRepoRelativePath(repoRoot, p));
+    const res = yield* runGit(repoRoot, ["add", "--", ...safePaths]);
+    if (res.code !== 0) return yield* mapGitFailure(res, "git_failed", "Failed to stage files.");
+  }).pipe(Effect.ensuring(Effect.sync(() => invalidateRepoDiffCache(repoRoot))));
 });
 
 export const unstageFiles = Effect.fn("SourceControlPanelService.unstageFiles")(function* (
   input: ScmUnstageInput,
 ) {
   const repoRoot = yield* requireRepoRoot(input.cwd);
-  const hasHead = yield* checkHasHead(repoRoot);
+  yield* Effect.gen(function* () {
+    const hasHead = yield* checkHasHead(repoRoot);
 
-  if (input.all) {
-    if (!hasHead) {
-      const res = yield* runGit(repoRoot, ["rm", "--cached", "-r", "--ignore-unmatch", "."]);
-      if (res.code !== 0)
-        return yield* mapGitFailure(res, "git_failed", "Failed to unstage all changes.");
+    if (input.all) {
+      if (!hasHead) {
+        const res = yield* runGit(repoRoot, ["rm", "--cached", "-r", "--ignore-unmatch", "."]);
+        if (res.code !== 0)
+          return yield* mapGitFailure(res, "git_failed", "Failed to unstage all changes.");
+        return;
+      }
+      const res = yield* runGit(repoRoot, ["restore", "--staged", "."]);
+      if (res.code === 0) return;
+      const fallback = yield* runGit(repoRoot, ["reset", "HEAD", "--", "."]);
+      if (fallback.code !== 0)
+        return yield* mapGitFailure(fallback, "git_failed", "Failed to unstage all changes.");
       return;
     }
-    const res = yield* runGit(repoRoot, ["restore", "--staged", "."]);
+
+    const paths = input.paths ?? [];
+    if (paths.length === 0) return;
+    const safePaths = yield* Effect.forEach(paths, (p) => assertSafeRepoRelativePath(repoRoot, p));
+
+    if (!hasHead) {
+      const res = yield* runGit(repoRoot, [
+        "rm",
+        "--cached",
+        "-r",
+        "--ignore-unmatch",
+        "--",
+        ...safePaths,
+      ]);
+      if (res.code !== 0)
+        return yield* mapGitFailure(res, "git_failed", "Failed to unstage files.");
+      return;
+    }
+
+    const res = yield* runGit(repoRoot, ["restore", "--staged", "--", ...safePaths]);
     if (res.code === 0) return;
-    const fallback = yield* runGit(repoRoot, ["reset", "HEAD", "--", "."]);
+    const fallback = yield* runGit(repoRoot, ["reset", "HEAD", "--", ...safePaths]);
     if (fallback.code !== 0)
-      return yield* mapGitFailure(fallback, "git_failed", "Failed to unstage all changes.");
-    return;
-  }
-
-  const paths = input.paths ?? [];
-  if (paths.length === 0) return;
-  const safePaths = yield* Effect.forEach(paths, (p) => assertSafeRepoRelativePath(repoRoot, p));
-
-  if (!hasHead) {
-    const res = yield* runGit(repoRoot, [
-      "rm",
-      "--cached",
-      "-r",
-      "--ignore-unmatch",
-      "--",
-      ...safePaths,
-    ]);
-    if (res.code !== 0) return yield* mapGitFailure(res, "git_failed", "Failed to unstage files.");
-    return;
-  }
-
-  const res = yield* runGit(repoRoot, ["restore", "--staged", "--", ...safePaths]);
-  if (res.code === 0) return;
-  const fallback = yield* runGit(repoRoot, ["reset", "HEAD", "--", ...safePaths]);
-  if (fallback.code !== 0)
-    return yield* mapGitFailure(fallback, "git_failed", "Failed to unstage files.");
+      return yield* mapGitFailure(fallback, "git_failed", "Failed to unstage files.");
+  }).pipe(Effect.ensuring(Effect.sync(() => invalidateRepoDiffCache(repoRoot))));
 });
 
 export const discardFiles = Effect.fn("SourceControlPanelService.discardFiles")(function* (
   input: ScmDiscardInput,
 ) {
   const repoRoot = yield* requireRepoRoot(input.cwd);
+  invalidateRepoDiffCache(repoRoot);
   const includeUntracked = input.includeUntracked ?? true;
 
   // Re-read real git status to verify untracked vs tracked files before touching disk.
@@ -650,11 +819,13 @@ export const discardFiles = Effect.fn("SourceControlPanelService.discardFiles")(
         }),
     });
   }
+  invalidateRepoDiffCache(repoRoot);
 });
 
 export const applyLineSelection = Effect.fn("SourceControlPanelService.applyLineSelection")(
   function* (input: ScmApplyLineSelectionInput) {
     const repoRoot = yield* requireRepoRoot(input.cwd);
+    invalidateRepoDiffCache(repoRoot);
     const safePath = yield* assertSafeRepoRelativePath(repoRoot, input.path);
 
     const currentDiff = yield* getFileDiff({
@@ -710,6 +881,7 @@ export const applyLineSelection = Effect.fn("SourceControlPanelService.applyLine
     if (res.code !== 0) {
       return yield* mapGitFailure(res, "git_failed", "Failed to apply selected line changes.");
     }
+    invalidateRepoDiffCache(repoRoot);
   },
 );
 
@@ -717,6 +889,7 @@ export const commitStaged = Effect.fn("SourceControlPanelService.commitStaged")(
   input: ScmCommitStagedInput,
 ) {
   const repoRoot = yield* requireRepoRoot(input.cwd);
+  invalidateRepoDiffCache(repoRoot);
   const hasHead = yield* checkHasHead(repoRoot);
 
   if (hasHead) {
@@ -753,6 +926,7 @@ export const commitStaged = Effect.fn("SourceControlPanelService.commitStaged")(
   const [commitSha = "", subject = input.message.split(/\r?\n/)[0] ?? ""] =
     headRes.code === 0 ? headRes.stdout.trim().split("\0") : [];
 
+  invalidateRepoDiffCache(repoRoot);
   return {
     commitSha,
     subject,

@@ -59,6 +59,8 @@ export const ScmFileDiffInput = Schema.Struct({
   path: NonBlankString,
   scope: ScmDiffScope,
   oldPath: Schema.optional(NonBlankString),
+  isUntracked: Schema.optional(Schema.Boolean),
+  hasHead: Schema.optional(Schema.Boolean),
 });
 export type ScmFileDiffInput = typeof ScmFileDiffInput.Type;
 

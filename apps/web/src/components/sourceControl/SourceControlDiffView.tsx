@@ -12,11 +12,31 @@ import { useEffect, useRef, useState } from "react";
 
 import { useTheme } from "~/hooks/useTheme";
 import { buildFileDiffEntries, getRenderablePatch, useDiffThemeName } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { StyledDiffCodeView } from "../diffs/StyledDiffCodeView";
 import { resolveDomTextLineSelection } from "./diffDomSelection";
+
+const WORD_DIFF_MAX_LINES = 400;
+const WORD_DIFF_MAX_CHARS = 25_000;
+const WORD_DIFF_MAX_LINE_LENGTH = 500;
+
+function shouldDisableWordDiff(patch: string): boolean {
+  if (patch.length > WORD_DIFF_MAX_CHARS) return true;
+  let lineCount = 0;
+  let lineStart = 0;
+  for (let i = 0; i < patch.length; i += 1) {
+    if (patch.charCodeAt(i) === 10) {
+      if (i - lineStart > WORD_DIFF_MAX_LINE_LENGTH) return true;
+      lineCount += 1;
+      if (lineCount > WORD_DIFF_MAX_LINES) return true;
+      lineStart = i + 1;
+    }
+  }
+  return patch.length - lineStart > WORD_DIFF_MAX_LINE_LENGTH;
+}
 
 interface ContextMenuSnapshot {
   readonly x: number;
@@ -138,20 +158,46 @@ export function SourceControlDiffView(props: SourceControlDiffViewProps) {
     };
   }, [contextMenu]);
 
-  const parsedPatch = props.diff?.patch ? getRenderablePatch(props.diff.patch) : null;
+  const selectedFileKey = props.file ? `${props.scope}:${props.file.path}` : "";
+
+  // Reset scroll offset when switching files since the diff container stays mounted.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reset DOM scrollTop when selected file changes
+  useEffect(() => {
+    if (!selectedFileKey) return;
+    if (diffContainerRef.current) {
+      diffContainerRef.current.scrollTop = 0;
+      diffContainerRef.current.scrollLeft = 0;
+    }
+  }, [selectedFileKey]);
+
+  const rawPatch = props.diff?.patch ?? "";
+  const disableWordDiff = shouldDisableWordDiff(rawPatch);
+
+  const parsedPatch = rawPatch ? getRenderablePatch(rawPatch) : null;
   const renderable =
     parsedPatch && parsedPatch.kind === "files" && parsedPatch.files.length > 0
       ? buildFileDiffEntries(parsedPatch.files)
       : null;
-
   const codeViewItems: ReadonlyArray<CodeViewItem<undefined>> = renderable
     ? renderable.map(({ fileDiff, fileKey, fileVersion }) => ({
-        id: `${props.scope}:${fileKey}:${props.diff?.patchHash ?? ""}`,
+        id: `${props.scope}:${fileKey}:${currentPatchHash}`,
         type: "diff" as const,
         fileDiff,
         version: fileVersion,
       }))
     : [];
+
+  const diffViewOptions = {
+    diffStyle: props.viewMode,
+    disableFileHeader: true,
+    enableLineSelection: canLineOperate,
+    enableGutterUtility: false,
+    overflow: "scroll" as const,
+    theme: diffThemeName,
+    preferredHighlighter: PREFERRED_HIGHLIGHTER,
+    themeType: resolvedTheme,
+    ...(disableWordDiff ? { lineDiffType: "none" as const } : {}),
+  };
 
   const handleCaptureTextSelection = () => {
     if (!canLineOperate) {
@@ -337,57 +383,57 @@ export function SourceControlDiffView(props: SourceControlDiffViewProps) {
       </div>
 
       {/* Diff body */}
-      <div
-        ref={diffContainerRef}
-        className="relative min-h-0 flex-1 overflow-auto"
-        onMouseUp={handleCaptureTextSelection}
-        onKeyUp={handleCaptureTextSelection}
-        onContextMenu={handleContextMenu}
-      >
-        {props.loading ? (
-          <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Spinner className="size-4" />
-            <T>Loading diff...</T>
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {props.loading && codeViewItems.length > 0 ? (
+          <div className="pointer-events-none absolute top-2 right-3 z-20 flex items-center gap-1.5 rounded-md border border-border/60 bg-popover/90 px-2 py-1 text-2xs text-muted-foreground shadow-sm">
+            <Spinner className="size-3" />
+            <T>Loading...</T>
           </div>
-        ) : props.error ? (
-          <div className="p-4 text-xs text-destructive">{props.error}</div>
-        ) : props.diff?.isBinary ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
-            <p>
-              <T>Binary file diff cannot be displayed. Use file-level stage or discard.</T>
-            </p>
-          </div>
-        ) : props.diff?.isTooLarge ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
-            <p>
-              <T>Diff is too large to display inline. Use file-level stage or discard.</T>
-            </p>
-          </div>
-        ) : codeViewItems.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
-            <T>No textual diff to display for this file.</T>
-          </div>
-        ) : (
-          <StyledDiffCodeView
-            items={codeViewItems}
-            selectedLines={
-              gutterSelection ? { id: gutterSelection.id, range: gutterSelection.range } : null
-            }
-            onSelectedLinesChange={(next) => {
-              setGutterSelection(next ? { ...next, patchHash: currentPatchHash } : null);
-              if (next) setTextSelection(null);
-            }}
-            options={{
-              diffStyle: props.viewMode,
-              disableFileHeader: true,
-              enableLineSelection: canLineOperate,
-              enableGutterUtility: false,
-              overflow: "scroll",
-              theme: diffThemeName,
-              themeType: resolvedTheme,
-            }}
-          />
-        )}
+        ) : null}
+        <div
+          ref={diffContainerRef}
+          className="h-full overflow-auto"
+          onMouseUp={handleCaptureTextSelection}
+          onKeyUp={handleCaptureTextSelection}
+          onContextMenu={handleContextMenu}
+        >
+          {props.loading && codeViewItems.length === 0 ? (
+            <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Spinner className="size-4" />
+              <T>Loading diff...</T>
+            </div>
+          ) : props.error ? (
+            <div className="p-4 text-xs text-destructive">{props.error}</div>
+          ) : props.diff?.isBinary ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+              <p>
+                <T>Binary file diff cannot be displayed. Use file-level stage or discard.</T>
+              </p>
+            </div>
+          ) : props.diff?.isTooLarge ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+              <p>
+                <T>Diff is too large to display inline. Use file-level stage or discard.</T>
+              </p>
+            </div>
+          ) : codeViewItems.length === 0 ? (
+            <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+              <T>No textual diff to display for this file.</T>
+            </div>
+          ) : (
+            <StyledDiffCodeView
+              items={codeViewItems}
+              selectedLines={
+                gutterSelection ? { id: gutterSelection.id, range: gutterSelection.range } : null
+              }
+              onSelectedLinesChange={(next) => {
+                setGutterSelection(next ? { ...next, patchHash: currentPatchHash } : null);
+                if (next) setTextSelection(null);
+              }}
+              options={diffViewOptions}
+            />
+          )}
+        </div>
       </div>
 
       {/* Custom right-click menu when lines are selected */}

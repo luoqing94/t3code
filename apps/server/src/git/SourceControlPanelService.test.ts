@@ -164,4 +164,69 @@ describe("SourceControlPanelService (real git repo)", () => {
         expect(binDiff.isUntracked).toBe(true);
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "supports isUntracked fast path, invalidates unstaged stat cache on edit/delete, and works in git worktrees",
+    () =>
+      Effect.gen(function* () {
+        const dir = initEmptyRepo();
+        const wtParent = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-scm-wt-"));
+        const wtDir = NodePath.join(wtParent, "wt");
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            NodeFS.rmSync(wtParent, { recursive: true, force: true });
+            NodeFS.rmSync(dir, { recursive: true, force: true });
+          }),
+        );
+
+        NodeFS.writeFileSync(NodePath.join(dir, "tracked.txt"), "v1\n", "utf8");
+        NodeChildProcess.execFileSync("git", ["add", "tracked.txt"], { cwd: dir });
+        NodeChildProcess.execFileSync("git", ["commit", "-m", "init"], { cwd: dir });
+
+        // Untracked fast path + missing file returns empty patch cleanly.
+        NodeFS.writeFileSync(NodePath.join(dir, "note.txt"), "hello\n", "utf8");
+        const untracked1 = yield* getFileDiff({
+          cwd: dir,
+          path: "note.txt",
+          scope: "unstaged",
+          isUntracked: true,
+        });
+        expect(untracked1.isUntracked).toBe(true);
+        expect(untracked1.patch).toContain("+hello");
+
+        // Editing the untracked file invalidates the stat cache.
+        NodeFS.writeFileSync(NodePath.join(dir, "note.txt"), "hello world updated\n", "utf8");
+        const untracked2 = yield* getFileDiff({
+          cwd: dir,
+          path: "note.txt",
+          scope: "unstaged",
+          isUntracked: true,
+        });
+        expect(untracked2.patchHash).not.toBe(untracked1.patchHash);
+        expect(untracked2.patch).toContain("+hello world updated");
+
+        // Deleting the untracked file returns empty patch without throwing ENOENT.
+        NodeFS.unlinkSync(NodePath.join(dir, "note.txt"));
+        const missingDiff = yield* getFileDiff({
+          cwd: dir,
+          path: "note.txt",
+          scope: "unstaged",
+          isUntracked: true,
+        });
+        expect(missingDiff.patch).toBe("");
+
+        // Git worktree support (.git is a file, not a directory).
+        NodeChildProcess.execFileSync("git", ["worktree", "add", "-b", "wt-branch", wtDir], {
+          cwd: dir,
+        });
+        NodeFS.writeFileSync(NodePath.join(wtDir, "tracked.txt"), "v1\nwt-change\n", "utf8");
+        const wtDiff = yield* getFileDiff({
+          cwd: wtDir,
+          path: "tracked.txt",
+          scope: "unstaged",
+          isUntracked: false,
+        });
+        expect(wtDiff.patch).toContain("+wt-change");
+      }).pipe(Effect.scoped),
+  );
 });
