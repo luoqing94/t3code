@@ -39,6 +39,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   isCommandMissingCause,
   parseCliVersionResult,
+  parseGenericCliVersion,
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
@@ -228,6 +229,22 @@ function claudeAuthStatus(
 const CAPABILITIES_PROBE_TIMEOUT_MS = 25_000;
 // Native CLI startup on Windows can exceed the shared probe deadline.
 const CLAUDE_VERSION_CHECK_TIMEOUT_MS = 20_000;
+
+const CLAUDE_CODE_PACKAGE_VERSION_RE = /@anthropic-ai\/claude-code[\s@:]+v?(\d+\.\d+\.\d+)\b/i;
+
+/**
+ * Extracts the underlying Claude Code version from `--version` output.
+ * Wrapper CLIs such as `@tencent/tclaude` print their own version first and the
+ * bundled `@anthropic-ai/claude-code <version>` line afterward; prefer that line
+ * when present and fall back to generic semver parsing for native `claude`.
+ */
+export function parseClaudeCliVersion(output: string): string | null {
+  const packageMatch = output.match(CLAUDE_CODE_PACKAGE_VERSION_RE);
+  if (packageMatch?.[1]) {
+    return packageMatch[1];
+  }
+  return parseGenericCliVersion(output);
+}
 
 const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
   "user",
@@ -753,7 +770,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   const version = versionProbe.success.value;
-  const parsedVersion = parseCliVersionResult(version);
+  const parsedVersion = parseCliVersionResult(version, parseClaudeCliVersion);
   if (version.code !== 0) {
     yield* Effect.logWarning("Claude Agent CLI version probe exited with a non-zero status.", {
       exitCode: version.code,
